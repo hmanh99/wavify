@@ -8,6 +8,7 @@ import '../../../../core/di/service_locator.dart';
 import '../../../../core/l10n/app_l10n.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/music_artwork.dart';
 import '../../domain/entities/playlist_entity.dart';
@@ -55,6 +56,10 @@ class _DiscoverPlaylistsBottomSheetState
   List<PlaylistEntity> _playlists = const [];
   bool _isLoading = false;
   String? _error;
+  int _currentPage = 0;
+  int _pageSize = 10;
+  int _totalPages = 1;
+  int _totalElements = 0;
 
   @override
   void initState() {
@@ -72,11 +77,11 @@ class _DiscoverPlaylistsBottomSheetState
   void _onSearchChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
-      _search(keyword: value);
+      _search(keyword: value, page: 0);
     });
   }
 
-  Future<void> _search({String? keyword}) async {
+  Future<void> _search({String? keyword, int page = 0}) async {
     final hasUseCase = sl.isRegistered<SearchPublicPlaylistsUseCase>();
     final hasRepo = sl.isRegistered<PlaylistRepository>();
     if (!hasUseCase && !hasRepo) return;
@@ -89,19 +94,30 @@ class _DiscoverPlaylistsBottomSheetState
     }
 
     try {
-      final results = hasUseCase
-          ? await sl<SearchPublicPlaylistsUseCase>()(keyword: keyword)
-          : await sl<PlaylistRepository>().searchPublicPlaylists(
+      final result = hasUseCase
+          ? await sl<SearchPublicPlaylistsUseCase>().getPage(
               keyword: keyword,
+              page: page,
+              size: _pageSize,
+            )
+          : await sl<PlaylistRepository>().searchPublicPlaylistsPage(
+              keyword: keyword,
+              page: page,
+              size: _pageSize,
             );
 
       if (!mounted) return;
       setState(() {
-        _playlists = results;
+        _playlists = result.items;
+        _currentPage = result.page;
+        _pageSize = result.size;
+        _totalPages = result.totalPages;
+        _totalElements = result.totalElements;
         _isLoading = false;
       });
 
-      final ids = results.map((p) => p.id).where((id) => id.isNotEmpty).toList();
+      final ids =
+          result.items.map((p) => p.id).where((id) => id.isNotEmpty).toList();
       if (ids.isNotEmpty) {
         try {
           context.read<FavoriteBloc>().add(CheckFavoritePlaylistsRequested(ids));
@@ -182,74 +198,107 @@ class _DiscoverPlaylistsBottomSheetState
                   )
                 : BlocBuilder<FavoriteBloc, FavoriteState>(
                     builder: (context, favState) {
-                      return ListView.separated(
-                        physics: const BouncingScrollPhysics(),
-                        itemCount: _playlists.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: AppSpacing.sm,
-                          color: appColors.subtleBorder,
-                        ),
-                        itemBuilder: (context, index) {
-                          final playlist = _playlists[index];
-                          final isFav = favState.isPlaylistFavorite(
-                            playlist.id,
-                          );
-                          final subtitle = (playlist.ownerName != null &&
-                                  playlist.ownerName!.isNotEmpty)
-                              ? playlist.ownerName!
-                              : context.l10n.public;
+                      return Column(
+                        children: [
+                          Expanded(
+                            child: ListView.separated(
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: _playlists.length,
+                              separatorBuilder: (_, _) => Divider(
+                                height: AppSpacing.sm,
+                                color: appColors.subtleBorder,
+                              ),
+                              itemBuilder: (context, index) {
+                                final playlist = _playlists[index];
+                                final isFav = favState.isPlaylistFavorite(
+                                  playlist.id,
+                                );
+                                final subtitle = (playlist.ownerName != null &&
+                                        playlist.ownerName!.isNotEmpty)
+                                    ? playlist.ownerName!
+                                    : context.l10n.public;
 
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: MusicArtwork(
-                              imageUrl: playlist.displayCoverUrl,
-                              title: playlist.name,
-                              artist: subtitle,
-                              width: 48,
-                              height: 48,
-                              borderRadius: AppRadius.md,
-                            ),
-                            title: Text(
-                              playlist.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium,
-                            ),
-                            subtitle: Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: appColors.textMuted,
-                              ),
-                            ),
-                            trailing: IconButton(
-                              tooltip: isFav
-                                  ? context.l10n.removeFromFavorites
-                                  : context.l10n.addToFavorites,
-                              icon: Icon(
-                                isFav
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                color: isFav
-                                    ? colorScheme.primary
-                                    : appColors.textMuted,
-                              ),
-                              onPressed: () {
-                                context.read<FavoriteBloc>().add(
-                                  ToggleFavoritePlaylistRequested(
-                                    playlistId: playlist.id,
-                                    playlist: playlist,
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: MusicArtwork(
+                                    imageUrl: playlist.displayCoverUrl,
+                                    title: playlist.name,
+                                    artist: subtitle,
+                                    width: 48,
+                                    height: 48,
+                                    borderRadius: AppRadius.md,
                                   ),
+                                  title: Text(
+                                    playlist.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleMedium,
+                                  ),
+                                  subtitle: Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: appColors.textMuted,
+                                    ),
+                                  ),
+                                  trailing: IconButton(
+                                    tooltip: isFav
+                                        ? context.l10n.removeFromFavorites
+                                        : context.l10n.addToFavorites,
+                                    icon: Icon(
+                                      isFav
+                                          ? Icons.favorite_rounded
+                                          : Icons.favorite_border_rounded,
+                                      color: isFav
+                                          ? colorScheme.primary
+                                          : appColors.textMuted,
+                                    ),
+                                    onPressed: () {
+                                      context.read<FavoriteBloc>().add(
+                                        ToggleFavoritePlaylistRequested(
+                                          playlistId: playlist.id,
+                                          playlist: playlist,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(context).pop();
+                                    context.push('/playlist/${playlist.id}');
+                                  },
                                 );
                               },
                             ),
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              context.push('/playlist/${playlist.id}');
-                            },
-                          );
-                        },
+                          ),
+                          if (_totalPages > 1) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            AppPaginationBar(
+                              currentPage: _currentPage + 1,
+                              totalPages: _totalPages,
+                              startItem: _playlists.isEmpty
+                                  ? 0
+                                  : _currentPage * _pageSize + 1,
+                              endItem: _currentPage * _pageSize + _playlists.length,
+                              totalItems: _totalElements > 0
+                                  ? _totalElements
+                                  : _playlists.length,
+                              summaryText: context.l10n.showingPlaylistsRange(
+                                _playlists.isEmpty
+                                    ? 0
+                                    : _currentPage * _pageSize + 1,
+                                _currentPage * _pageSize + _playlists.length,
+                                _totalElements > 0
+                                    ? _totalElements
+                                    : _playlists.length,
+                              ),
+                              onPageChanged: (page) => _search(
+                                keyword: _searchController.text,
+                                page: page - 1,
+                              ),
+                            ),
+                          ],
+                        ],
                       );
                     },
                   ),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wavify/core/di/service_locator.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/theme/app_theme.dart';
 import 'package:wavify/features/history/data/models/history_model.dart';
 import 'package:wavify/features/history/data/models/history_song_model.dart';
@@ -63,6 +64,31 @@ class MockHomeRepository implements HomeRepository {
     }
     return songs;
   }
+
+  @override
+  Future<PaginatedResult<SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    if (shouldThrow) {
+      throw Exception('Không thể kết nối đến máy chủ');
+    }
+    final totalElements = songs.length;
+    final totalPages = totalElements == 0 ? 1 : (totalElements / size).ceil();
+    final safePage = page.clamp(0, totalPages - 1);
+    final start = safePage * size;
+    final end = (start + size).clamp(0, totalElements);
+    final items = start < totalElements ? songs.sublist(start, end) : <SongEntity>[];
+    return PaginatedResult<SongEntity>(
+      items: items,
+      page: safePage,
+      size: size,
+      totalElements: totalElements,
+      totalPages: totalPages,
+      isFirst: safePage == 0,
+      isLast: safePage >= totalPages - 1,
+    );
+  }
 }
 
 class _FakeHomeHistoryRepository implements HistoryRepository {
@@ -70,9 +96,25 @@ class _FakeHomeHistoryRepository implements HistoryRepository {
   int getHistoryCallCount = 0;
 
   @override
-  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 20}) async {
+  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 10}) async {
     getHistoryCallCount++;
     return List<HistoryEntity>.from(items);
+  }
+
+  @override
+  Future<PaginatedResult<HistoryEntity>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    getHistoryCallCount++;
+    final list = List<HistoryEntity>.from(items);
+    return PaginatedResult<HistoryEntity>(
+      items: list,
+      page: page,
+      size: size,
+      totalElements: list.length,
+      totalPages: 1,
+    );
   }
 
   @override
@@ -443,6 +485,74 @@ void main() {
 
       expect(fakeHistoryRepo.getHistoryCallCount, greaterThanOrEqualTo(3));
       expect(find.text('Refreshed Recent Song'), findsOneWidget);
+    });
+
+    test('HomeBloc loads paged /songs and exposes pagination metadata', () async {
+      final repo = MockHomeRepository();
+      repo.songs = List.generate(
+        15,
+        (i) => SongEntity(
+          id: 'home-${i + 1}',
+          title: 'Home Song ${i + 1}',
+          artist: 'Artist',
+          durationSec: 180,
+          fileUrl: 'https://example.com/${i + 1}.mp3',
+        ),
+      );
+      final bloc = HomeBloc(getAllSongsUseCase: GetAllSongsUseCase(repo));
+      addTearDown(bloc.close);
+
+      bloc.add(const HomeLoadSongsRequested(page: 1));
+      await expectLater(
+        bloc.stream,
+        emitsThrough(
+          predicate<HomeState>(
+            (s) =>
+                s is HomeLoaded &&
+                s.currentPage == 1 &&
+                s.pageSize == 10 &&
+                s.totalPages == 2 &&
+                s.totalElements == 15 &&
+                s.allSongs.length == 5 &&
+                s.allSongs.first.title == 'Home Song 11',
+          ),
+        ),
+      );
+    });
+
+    testWidgets('RecommendSongsSection displays AppPaginationBar and switches page', (tester) async {
+      int? requestedPage;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RecommendSongsSection(
+                songs: const [
+                  SongEntity(
+                    id: 'h-1',
+                    title: 'Track 1',
+                    artist: 'Artist 1',
+                    durationSec: 180,
+                    fileUrl: 'https://example.com/1.mp3',
+                  ),
+                ],
+                currentPage: 0,
+                pageSize: 10,
+                totalPages: 2,
+                totalElements: 15,
+                onSongTap: (_) {},
+                onPageChanged: (page) => requestedPage = page,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Trang sau'));
+      await tester.pump();
+      expect(requestedPage, 1);
     });
   });
 }

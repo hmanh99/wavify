@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wavify/core/di/service_locator.dart';
 import 'package:wavify/core/l10n/app_l10n.dart';
 import 'package:wavify/core/l10n/bloc/locale_bloc.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/router/app_router.dart';
 import 'package:wavify/core/services/playback_bridge.dart';
 import 'package:wavify/core/theme/app_theme.dart';
@@ -109,6 +110,21 @@ class _FakeHomeRepository implements HomeRepository {
           fileUrl: 'https://example.com/2.mp3',
         ),
       ];
+
+  @override
+  Future<PaginatedResult<home.SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final items = await getAllSongs(page: page, size: size);
+    return PaginatedResult<home.SongEntity>(
+      items: items,
+      page: page,
+      size: size,
+      totalElements: items.length,
+      totalPages: 1,
+    );
+  }
 }
 
 class _FakePlaylistRepository implements PlaylistRepository {
@@ -154,16 +170,69 @@ class _FakePlaylistRepository implements PlaylistRepository {
       ];
 
   @override
+  Future<PaginatedResult<pl.SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final items = await getAllSongs(page: page, size: size);
+    return PaginatedResult<pl.SongEntity>(
+      items: items,
+      page: page,
+      size: size,
+      totalElements: items.length,
+      totalPages: 1,
+    );
+  }
+
+  @override
   Future<List<PlaylistEntity>> getMyPlaylists() async => _playlists;
+  @override
+  Future<PaginatedResult<PlaylistEntity>> getMyPlaylistsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<PlaylistEntity>(
+    items: _playlists,
+    page: page,
+    size: size,
+    totalElements: _playlists.length,
+    totalPages: 1,
+  );
   @override
   Future<List<PlaylistEntity>> searchPublicPlaylists({
     String? keyword,
     int page = 0,
-    int size = 20,
+    int size = 10,
   }) async => _playlists;
+  @override
+  Future<PaginatedResult<PlaylistEntity>> searchPublicPlaylistsPage({
+    String? keyword,
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<PlaylistEntity>(
+    items: _playlists,
+    page: page,
+    size: size,
+    totalElements: _playlists.length,
+    totalPages: 1,
+  );
   @override
   Future<PlaylistEntity> getPlaylistById(String playlistId) async =>
       _playlists.firstWhere((p) => p.id == playlistId);
+  @override
+  Future<PaginatedResult<pl.SongEntity>> getPlaylistSongsPage(
+    String playlistId, {
+    int page = 0,
+    int size = 10,
+  }) async {
+    final playlist = await getPlaylistById(playlistId);
+    return PaginatedResult<pl.SongEntity>(
+      items: playlist.songs,
+      page: page,
+      size: size,
+      totalElements: playlist.songs.length,
+      totalPages: 1,
+    );
+  }
   @override
   Future<PlaylistEntity> createPlaylist({
     required String name,
@@ -221,8 +290,19 @@ class _FakeHistoryRepository implements HistoryRepository {
   @override
   Future<void> deleteHistoryItem(String historyId) async {}
   @override
-  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 20}) async =>
+  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 10}) async =>
       const [];
+  @override
+  Future<PaginatedResult<HistoryEntity>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<HistoryEntity>(
+    items: const [],
+    page: page,
+    size: size,
+    totalElements: 0,
+    totalPages: 1,
+  );
   @override
   Future<void> recordHistory(String songId) async {}
 }
@@ -255,6 +335,17 @@ class _FakeSongRepository implements SongRepository {
   Future<void> deleteSong(String songId) async {}
   @override
   Future<List<up.SongEntity>> getMySongs() async => const [];
+  @override
+  Future<PaginatedResult<up.SongEntity>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<up.SongEntity>(
+    items: const [],
+    page: page,
+    size: size,
+    totalElements: 0,
+    totalPages: 1,
+  );
   @override
   Future<up.SongEntity> updateSong({
     required String songId,

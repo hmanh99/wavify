@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:wavify/core/di/service_locator.dart';
 import 'package:wavify/core/l10n/app_l10n.dart';
 import 'package:wavify/core/l10n/bloc/locale_bloc.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/services/playback_bridge.dart';
 import 'package:wavify/core/theme/app_theme.dart';
 import 'package:wavify/core/widgets/app_scaffold_with_nav_bar.dart';
@@ -109,6 +110,18 @@ class _StubHomeRepo implements HomeRepository {
     int page = 0,
     int size = 50,
   }) async => _sampleHomeSongs;
+
+  @override
+  Future<PaginatedResult<home.SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<home.SongEntity>(
+    items: _sampleHomeSongs,
+    page: page,
+    size: size,
+    totalElements: _sampleHomeSongs.length,
+    totalPages: 1,
+  );
 }
 
 class _StubPlaylistRepo implements PlaylistRepository {
@@ -137,16 +150,62 @@ class _StubPlaylistRepo implements PlaylistRepository {
     int size = 50,
   }) async => _samplePlaylistSongs;
   @override
+  Future<PaginatedResult<pl.SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<pl.SongEntity>(
+    items: _samplePlaylistSongs,
+    page: page,
+    size: size,
+    totalElements: _samplePlaylistSongs.length,
+    totalPages: 1,
+  );
+  @override
   Future<List<PlaylistEntity>> getMyPlaylists() async => [_samplePlaylist];
+  @override
+  Future<PaginatedResult<PlaylistEntity>> getMyPlaylistsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<PlaylistEntity>(
+    items: [_samplePlaylist],
+    page: page,
+    size: size,
+    totalElements: 1,
+    totalPages: 1,
+  );
   @override
   Future<List<PlaylistEntity>> searchPublicPlaylists({
     String? keyword,
     int page = 0,
-    int size = 20,
+    int size = 10,
   }) async => [_samplePlaylist];
+  @override
+  Future<PaginatedResult<PlaylistEntity>> searchPublicPlaylistsPage({
+    String? keyword,
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<PlaylistEntity>(
+    items: [_samplePlaylist],
+    page: page,
+    size: size,
+    totalElements: 1,
+    totalPages: 1,
+  );
   @override
   Future<PlaylistEntity> getPlaylistById(String playlistId) async =>
       _samplePlaylist;
+  @override
+  Future<PaginatedResult<pl.SongEntity>> getPlaylistSongsPage(
+    String playlistId, {
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<pl.SongEntity>(
+    items: _samplePlaylist.songs,
+    page: page,
+    size: size,
+    totalElements: _samplePlaylist.songs.length,
+    totalPages: 1,
+  );
   @override
   Future<PlaylistEntity> removeSongFromPlaylist({
     required String playlistId,
@@ -173,8 +232,19 @@ class _StubHistoryRepo implements HistoryRepository {
   @override
   Future<void> deleteHistoryItem(String historyId) async {}
   @override
-  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 20}) async =>
+  Future<List<HistoryEntity>> getHistory({int page = 0, int size = 10}) async =>
       _sampleHistory;
+  @override
+  Future<PaginatedResult<HistoryEntity>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<HistoryEntity>(
+    items: _sampleHistory,
+    page: page,
+    size: size,
+    totalElements: _sampleHistory.length,
+    totalPages: 1,
+  );
   @override
   Future<void> recordHistory(String songId) async {}
 }
@@ -198,6 +268,17 @@ class _StubSongRepo implements SongRepository {
   Future<void> deleteSong(String songId) async {}
   @override
   Future<List<up.SongEntity>> getMySongs() async => _sampleUploadSongs;
+  @override
+  Future<PaginatedResult<up.SongEntity>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<up.SongEntity>(
+    items: _sampleUploadSongs,
+    page: page,
+    size: size,
+    totalElements: _sampleUploadSongs.length,
+    totalPages: 1,
+  );
   @override
   Future<up.SongEntity> updateSong({
     required String songId,

@@ -576,13 +576,42 @@ class AppLocalizationsVi extends AppLocalizations {
   String get searchFavoritesHint => 'Tìm bài hát hoặc playlist yêu thích...';
 
   @override
+  String get firstPage => 'Trang đầu';
+
+  @override
   String get previousPage => 'Trang trước';
 
   @override
   String get nextPage => 'Trang sau';
 
   @override
+  String get lastPage => 'Trang cuối';
+
+  @override
+  String get goToPage => 'Đi tới trang';
+
+  @override
+  String enterPageNumberHint(int total) {
+    return 'Nhập số trang (1-$total)';
+  }
+
+  @override
+  String invalidPageNumber(int total) {
+    return 'Vui lòng nhập số trang từ 1 đến $total';
+  }
+
+  @override
+  String pageOfTotal(int current, int total) {
+    return 'Trang $current/$total';
+  }
+
+  @override
   String showingSongsRange(int start, int end, int total) {
     return '$start-$end / $total bài hát';
+  }
+
+  @override
+  String showingPlaylistsRange(int start, int end, int total) {
+    return '$start-$end / $total playlist';
   }
 }

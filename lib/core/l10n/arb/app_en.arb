@@ -258,10 +258,40 @@
   "seeMore": "See more",
   "allFavoritesTitle": "All Favorites",
   "searchFavoritesHint": "Search favorite songs or playlists...",
+  "firstPage": "First page",
   "previousPage": "Previous page",
   "nextPage": "Next page",
+  "lastPage": "Last page",
+  "goToPage": "Go to page",
+  "enterPageNumberHint": "Enter page (1-{total})",
+  "@enterPageNumberHint": {
+    "placeholders": {
+      "total": { "type": "int" }
+    }
+  },
+  "invalidPageNumber": "Please enter a page from 1 to {total}",
+  "@invalidPageNumber": {
+    "placeholders": {
+      "total": { "type": "int" }
+    }
+  },
+  "pageOfTotal": "Page {current}/{total}",
+  "@pageOfTotal": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "showingSongsRange": "{start}-{end} of {total} songs",
   "@showingSongsRange": {
+    "placeholders": {
+      "start": { "type": "int" },
+      "end": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "showingPlaylistsRange": "{start}-{end} of {total} playlists",
+  "@showingPlaylistsRange": {
     "placeholders": {
       "start": { "type": "int" },
       "end": { "type": "int" },

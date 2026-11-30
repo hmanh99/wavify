@@ -1,12 +1,17 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/router/app_router.dart';
 import 'package:wavify/core/di/service_locator.dart';
 import 'package:wavify/core/theme/app_theme.dart';
+import 'package:wavify/core/widgets/app_pagination_bar.dart';
 import 'package:wavify/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:wavify/features/upload/data/datasources/song_remote_data_source.dart';
 import 'package:wavify/features/upload/data/models/song_creation_request_model.dart';
 import 'package:wavify/features/upload/data/models/song_response_model.dart';
 import 'package:wavify/features/upload/data/models/song_update_request_model.dart';
@@ -105,6 +110,46 @@ class MockSongRepository implements SongRepository {
   Future<List<SongEntity>> getMySongs() async {
     return List.from(storedSongs);
   }
+
+  @override
+  Future<PaginatedResult<SongEntity>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final totalElements = storedSongs.length;
+    final totalPages = totalElements == 0 ? 1 : (totalElements / size).ceil();
+    final safePage = page.clamp(0, totalPages - 1);
+    final start = safePage * size;
+    final end = (start + size).clamp(0, totalElements);
+    final items = start < totalElements
+        ? storedSongs.sublist(start, end)
+        : <SongEntity>[];
+    return PaginatedResult<SongEntity>(
+      items: items,
+      page: safePage,
+      size: size,
+      totalElements: totalElements,
+      totalPages: totalPages,
+      isFirst: safePage == 0,
+      isLast: safePage >= totalPages - 1,
+    );
+  }
+}
+
+class _MockUploadHttpAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+  _MockUploadHttpAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 void main() {
@@ -395,7 +440,7 @@ void main() {
       expect(firstSongRect.top - tabBarViewRect.top, lessThan(100));
     });
 
-    testWidgets('MySongsListView paginates 20 songs per page on the frontend',
+    testWidgets('MySongsListView paginates 10 songs per page on the frontend',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.0;
@@ -418,59 +463,22 @@ void main() {
         );
       }
 
-      // 20 songs -> 1 page, no pagination bar
+      // 10 songs -> 1 page, no pagination bar
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme,
           home: Scaffold(
-            body: MySongsListView(songs: buildSongs(20)),
+            body: MySongsListView(songs: buildSongs(10)),
           ),
         ),
       );
       await tester.pump();
 
       expect(find.text('Song 1'), findsOneWidget);
-      expect(find.text('Song 20'), findsOneWidget);
+      expect(find.text('Song 10'), findsOneWidget);
       expect(find.byTooltip('Trang sau'), findsNothing);
 
-      // 45 songs -> 3 pages (20, 20, 5)
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.darkTheme,
-          home: Scaffold(
-            body: MySongsListView(songs: buildSongs(45)),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Song 1'), findsOneWidget);
-      expect(find.text('Song 20'), findsOneWidget);
-      expect(find.text('Song 21'), findsNothing);
-      expect(find.text('1-20 / 45 bài hát'), findsOneWidget);
-
-      // Go to page 2
-      final nextBtn = find.byTooltip('Trang sau');
-      await tester.ensureVisible(nextBtn);
-      await tester.tap(nextBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Song 1'), findsNothing);
-      expect(find.text('Song 21'), findsOneWidget);
-      expect(find.text('Song 40'), findsOneWidget);
-      expect(find.text('Song 41'), findsNothing);
-      expect(find.text('21-40 / 45 bài hát'), findsOneWidget);
-
-      // Go to page 3
-      await tester.ensureVisible(find.text('3'));
-      await tester.tap(find.text('3'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Song 41'), findsOneWidget);
-      expect(find.text('Song 45'), findsOneWidget);
-      expect(find.text('41-45 / 45 bài hát'), findsOneWidget);
-
-      // Shrinking list clamps page back to valid last page (e.g. 25 songs -> page 2)
+      // 25 songs -> 3 pages (10, 10, 5)
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme,
@@ -481,9 +489,229 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.text('Song 1'), findsOneWidget);
+      expect(find.text('Song 10'), findsOneWidget);
+      expect(find.text('Song 11'), findsNothing);
+      expect(find.text('1-10 / 25 bài hát'), findsOneWidget);
+
+      // Go to page 2
+      final nextBtn = find.byTooltip('Trang sau');
+      await tester.ensureVisible(nextBtn);
+      await tester.tap(nextBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Song 1'), findsNothing);
+      expect(find.text('Song 11'), findsOneWidget);
+      expect(find.text('Song 20'), findsOneWidget);
+      expect(find.text('Song 21'), findsNothing);
+      expect(find.text('11-20 / 25 bài hát'), findsOneWidget);
+
+      // Go to page 3
+      await tester.ensureVisible(find.text('3'));
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+
       expect(find.text('Song 21'), findsOneWidget);
       expect(find.text('Song 25'), findsOneWidget);
       expect(find.text('21-25 / 25 bài hát'), findsOneWidget);
+
+      // Shrinking list clamps page back to valid last page (e.g. 15 songs -> page 2)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: MySongsListView(songs: buildSongs(15)),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Song 11'), findsOneWidget);
+      expect(find.text('Song 15'), findsOneWidget);
+      expect(find.text('11-15 / 15 bài hát'), findsOneWidget);
+    });
+
+    test('SongRemoteDataSource parses /songs/my-songs Spring Page<SongResponse>', () async {
+      final dio = Dio();
+      Map<String, dynamic>? capturedQuery;
+      String? capturedPath;
+      dio.httpClientAdapter = _MockUploadHttpAdapter((options) async {
+        capturedPath = options.path;
+        capturedQuery = options.queryParameters;
+        return ResponseBody.fromString(
+          jsonEncode({
+            'code': 200,
+            'message': 'Success',
+            'result': {
+              'content': [
+                {
+                  'id': 'my-11',
+                  'title': 'Track 11',
+                  'artist': 'Artist 11',
+                  'durationSec': 195,
+                  'fileUrl': 'https://example.com/11.mp3',
+                  'visibility': 'PUBLIC',
+                },
+              ],
+              'number': 1,
+              'size': 10,
+              'totalElements': 11,
+              'totalPages': 2,
+              'first': false,
+              'last': true,
+            },
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+
+      final ds = SongRemoteDataSourceImpl(dio: dio);
+      final result = await ds.getMySongsPage(page: 1);
+
+      expect(capturedPath, '/api/v1/songs/my-songs');
+      expect(capturedQuery?['page'], 1);
+      expect(capturedQuery?['size'], 10);
+      expect(result.page, 1);
+      expect(result.size, 10);
+      expect(result.totalElements, 11);
+      expect(result.totalPages, 2);
+      expect(result.items.length, 1);
+      expect(result.items.first.id, 'my-11');
+    });
+
+    test('UploadBloc loads requested page and tracks server pagination state', () async {
+      final repo = MockSongRepository();
+      repo.storedSongs.clear();
+      repo.storedSongs.addAll(
+        List.generate(
+          15,
+          (i) => SongEntity(
+            id: 's-${i + 1}',
+            title: 'Uploaded ${i + 1}',
+            artist: 'Artist',
+            durationSec: 180,
+            fileUrl: 'https://example.com/${i + 1}.mp3',
+          ),
+        ),
+      );
+      final bloc = UploadBloc(
+        uploadSongUseCase: UploadSongUseCase(repo),
+        updateSongUseCase: UpdateSongUseCase(repo),
+        deleteSongUseCase: DeleteSongUseCase(repo),
+        getMySongsUseCase: GetMySongsUseCase(repo),
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const LoadMySongsRequested(page: 1));
+      await expectLater(
+        bloc.stream,
+        emitsThrough(
+          predicate<UploadState>(
+            (s) =>
+                s is MySongsLoaded &&
+                s.currentPage == 1 &&
+                s.pageSize == 10 &&
+                s.totalPages == 2 &&
+                s.totalElements == 15 &&
+                s.songs.length == 5 &&
+                s.songs.first.title == 'Uploaded 11',
+          ),
+        ),
+      );
+    });
+
+    testWidgets('AppPaginationBar renders << < 1 2 ... n > >> and supports first, last, and jump to any page', (tester) async {
+      int currentPage = 1;
+
+      Widget buildBar() {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: Center(
+                  child: AppPaginationBar(
+                    currentPage: currentPage,
+                    totalPages: 10,
+                    startItem: (currentPage - 1) * 10 + 1,
+                    endItem: currentPage * 10,
+                    totalItems: 100,
+                    onPageChanged: (page) {
+                      setState(() => currentPage = page);
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      }
+
+      await tester.pumpWidget(buildBar());
+      await tester.pumpAndSettle();
+
+      // Page 1 shows << < 1 2 ... 10 > >> horizontally without wrapping inside AppCard
+      expect(find.byTooltip('Trang đầu'), findsOneWidget);
+      expect(find.byTooltip('Trang trước'), findsOneWidget);
+      expect(find.byTooltip('Trang sau'), findsOneWidget);
+      expect(find.byTooltip('Trang cuối'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('...'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
+      expect(find.text('Trang 1/10'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('1')).dy,
+        tester.getCenter(find.text('2')).dy,
+      );
+      expect(
+        tester.getCenter(find.text('2')).dy,
+        tester.getCenter(find.text('10')).dy,
+      );
+
+      // Go to last page (10)
+      await tester.tap(find.byTooltip('Trang cuối'));
+      await tester.pumpAndSettle();
+      expect(currentPage, 10);
+      expect(find.text('Trang 10/10'), findsOneWidget);
+
+      // Go to previous page (9)
+      await tester.tap(find.byTooltip('Trang trước'));
+      await tester.pumpAndSettle();
+      expect(currentPage, 9);
+
+      // Go to first page (1)
+      await tester.tap(find.byTooltip('Trang đầu'));
+      await tester.pumpAndSettle();
+      expect(currentPage, 1);
+
+      // Tap "..." to jump to page 5 (first test invalid value, then valid 5)
+      await tester.tap(find.text('...'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đi tới trang'), findsWidgets);
+
+      await tester.enterText(find.byType(TextField), '99');
+      await tester.tap(find.widgetWithText(FilledButton, 'Đi tới trang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vui lòng nhập số trang từ 1 đến 10'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '5');
+      await tester.tap(find.widgetWithText(FilledButton, 'Đi tới trang'));
+      await tester.pumpAndSettle();
+      expect(currentPage, 5);
+      expect(find.text('Trang 5/10'), findsOneWidget);
+
+      // Tap "Trang 5/10" pill to jump to page 8
+      await tester.tap(find.text('Trang 5/10'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '8');
+      await tester.tap(find.widgetWithText(FilledButton, 'Đi tới trang'));
+      await tester.pumpAndSettle();
+      expect(currentPage, 8);
+      expect(find.text('Trang 8/10'), findsOneWidget);
     });
   });
 }

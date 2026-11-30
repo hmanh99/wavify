@@ -12,11 +12,18 @@ abstract class HistoryEvent extends Equatable {
 class HistoryLoadRequested extends HistoryEvent {
   final bool isRefresh;
   final Completer<void>? completer;
+  final int page;
+  final int size;
 
-  const HistoryLoadRequested({this.isRefresh = false, this.completer});
+  const HistoryLoadRequested({
+    this.isRefresh = false,
+    this.completer,
+    this.page = 0,
+    this.size = 10,
+  });
 
   @override
-  List<Object?> get props => [isRefresh];
+  List<Object?> get props => [isRefresh, page, size];
 }
 
 class HistoryRecordRequested extends HistoryEvent {

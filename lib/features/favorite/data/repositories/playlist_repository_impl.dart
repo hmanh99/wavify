@@ -1,3 +1,4 @@
+import '../../../../core/models/paginated_result.dart';
 import '../../domain/entities/playlist_entity.dart';
 import '../../domain/entities/song_entity.dart';
 import '../../domain/repositories/playlist_repository.dart';
@@ -16,10 +17,22 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
   }
 
   @override
+  Future<PaginatedResult<PlaylistEntity>> getMyPlaylistsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final result = await remoteDataSource.getMyPlaylistsPage(
+      page: page,
+      size: size,
+    );
+    return result.map((playlist) => playlist);
+  }
+
+  @override
   Future<List<PlaylistEntity>> searchPublicPlaylists({
     String? keyword,
     int page = 0,
-    int size = 20,
+    int size = 10,
   }) async {
     return await remoteDataSource.searchPublicPlaylists(
       keyword: keyword,
@@ -29,13 +42,50 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
   }
 
   @override
+  Future<PaginatedResult<PlaylistEntity>> searchPublicPlaylistsPage({
+    String? keyword,
+    int page = 0,
+    int size = 10,
+  }) async {
+    final result = await remoteDataSource.searchPublicPlaylistsPage(
+      keyword: keyword,
+      page: page,
+      size: size,
+    );
+    return result.map((playlist) => playlist);
+  }
+
+  @override
   Future<List<SongEntity>> getAllSongs({int page = 0, int size = 50}) async {
     return await remoteDataSource.getAllSongs(page: page, size: size);
   }
 
   @override
+  Future<PaginatedResult<SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final result = await remoteDataSource.getSongsPage(page: page, size: size);
+    return result.map((song) => song);
+  }
+
+  @override
   Future<PlaylistEntity> getPlaylistById(String playlistId) async {
     return await remoteDataSource.getPlaylistById(playlistId);
+  }
+
+  @override
+  Future<PaginatedResult<SongEntity>> getPlaylistSongsPage(
+    String playlistId, {
+    int page = 0,
+    int size = 10,
+  }) async {
+    final result = await remoteDataSource.getPlaylistSongsPage(
+      playlistId,
+      page: page,
+      size: size,
+    );
+    return result.map((song) => song);
   }
 
   @override

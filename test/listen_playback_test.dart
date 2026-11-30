@@ -1,15 +1,66 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wavify/core/di/service_locator.dart';
 import 'package:wavify/core/theme/app_theme.dart';
-import 'package:wavify/features/listen/data/models/song_model.dart';
 import 'package:wavify/features/listen/data/datasources/audio_player_service.dart';
+import 'package:wavify/features/listen/data/datasources/listen_local_data_source.dart';
+import 'package:wavify/features/listen/data/models/song_model.dart';
 import 'package:wavify/features/listen/domain/entities/playback_argument.dart';
+import 'package:wavify/features/listen/domain/entities/saved_playback_state.dart';
 import 'package:wavify/features/listen/presentation/bloc/player_bloc.dart';
 import 'package:wavify/features/listen/presentation/bloc/player_event.dart';
 import 'package:wavify/features/listen/presentation/pages/listen_page.dart';
+
+class _FakeSecureStorage extends FlutterSecureStorage {
+  final Map<String, String> store = {};
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      store.remove(key);
+    } else {
+      store[key] = value;
+    }
+  }
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    return store[key];
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    store.remove(key);
+  }
+}
 
 class FakeAudioPlayerService implements AudioPlayerService {
   final _statusCtrl = StreamController<AudioPlayerStatus>.broadcast(sync: true);
@@ -671,6 +722,222 @@ void main() {
 
       // testPlaylist song1 has empty coverUrl -> no Image widgets rendered
       expect(find.byType(Image), findsNothing);
+    });
+  });
+
+  group('Playback State Persistence & Restore Tests', () {
+    test('Persists playing song, queue, position, shuffle/repeat and restores across app restarts', () async {
+      final fakeStorage = _FakeSecureStorage();
+      final firstService = FakeAudioPlayerService();
+      final firstLocal = ListenLocalDataSourceImpl(secureStorage: fakeStorage);
+      final firstBloc = PlayerBloc(
+        audioPlayerService: firstService,
+        localDataSource: firstLocal,
+      );
+
+      firstBloc.add(
+        PlayerPlayPlaylistRequested(playlist: testPlaylist, initialIndex: 1),
+      );
+      await pumpEventQueue();
+
+      firstBloc.add(const PlayerShuffleToggled());
+      firstBloc.add(const PlayerRepeatToggled());
+      firstBloc.add(const PlayerFavoriteToggled());
+      firstService.emitPosition(const Duration(seconds: 72));
+      await pumpEventQueue();
+
+      // Simulate app close
+      await firstBloc.close();
+      await firstService.dispose();
+
+      // Simulate fresh app launch with new data source reading from secure storage
+      final secondService = FakeAudioPlayerService();
+      final secondLocal = ListenLocalDataSourceImpl(secureStorage: fakeStorage);
+      final secondBloc = PlayerBloc(
+        audioPlayerService: secondService,
+        localDataSource: secondLocal,
+      );
+
+      secondBloc.add(const PlayerInitQueueRequested());
+      await pumpEventQueue();
+
+      expect(secondBloc.state.playlist.length, 3);
+      expect(secondBloc.state.currentIndex, 1);
+      expect(secondBloc.state.currentSong?.id, 'song_2');
+      expect(secondBloc.state.currentSong?.title, 'Starlight Dream');
+      expect(secondBloc.state.currentPosition, const Duration(seconds: 72));
+      expect(secondBloc.state.isPlaying, isFalse);
+      expect(secondBloc.state.isShuffle, isTrue);
+      expect(secondBloc.state.isRepeat, isTrue);
+      expect(secondBloc.state.isFavourite, isTrue);
+      expect(secondService.playCallCount, 0);
+
+      // Pressing play resumes from saved position (72s), not 0s
+      secondBloc.add(const PlayerPlayPauseToggled());
+      await pumpEventQueue();
+
+      expect(secondService.playCallCount, 1);
+      expect(secondService.lastPlayedUrl, 'https://res.cloudinary.com/demo/starlight.mp3');
+      expect(secondService.lastSeekPosition, const Duration(seconds: 72));
+      expect(secondBloc.state.isPlaying, isTrue);
+      expect(secondBloc.state.currentPosition, const Duration(seconds: 72));
+
+      // Clearing session clears both state and persisted storage
+      secondBloc.add(const PlayerSessionCleared());
+      await pumpEventQueue();
+
+      expect(secondBloc.state.playlist, isEmpty);
+      expect(secondBloc.state.currentSong, isNull);
+      expect(await secondLocal.loadPlaybackState(), isNull);
+
+      await secondBloc.close();
+      await secondService.dispose();
+    });
+
+    test('ListenLocalDataSourceImpl safely handles corrupted JSON and clamps index', () async {
+      final fakeStorage = _FakeSecureStorage();
+      final local = ListenLocalDataSourceImpl(secureStorage: fakeStorage);
+
+      await fakeStorage.write(
+        key: 'wavify_last_playback_state',
+        value: 'not-valid-json',
+      );
+      expect(await local.loadPlaybackState(), isNull);
+
+      await local.savePlaybackState(
+        SavedPlaybackState(
+          playlist: [song1, song2],
+          currentIndex: 99,
+          position: const Duration(seconds: 40),
+          totalDuration: const Duration(minutes: 3, seconds: 30),
+        ),
+      );
+
+      final freshLocal = ListenLocalDataSourceImpl(secureStorage: fakeStorage);
+      final restored = await freshLocal.loadPlaybackState();
+      expect(restored, isNotNull);
+      expect(restored!.currentIndex, 1);
+      expect(restored.position, const Duration(seconds: 40));
+    });
+
+    testWidgets('ListenPage renders restored song after app restart', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeStorage = _FakeSecureStorage();
+      final seedLocal = ListenLocalDataSourceImpl(secureStorage: fakeStorage);
+      await seedLocal.savePlaybackState(
+        SavedPlaybackState(
+          playlist: [song1, song2],
+          currentIndex: 1,
+          position: const Duration(seconds: 45),
+          totalDuration: song2.duration,
+        ),
+      );
+
+      final fakeService = FakeAudioPlayerService();
+      final playerBloc = PlayerBloc(
+        audioPlayerService: fakeService,
+        localDataSource: ListenLocalDataSourceImpl(secureStorage: fakeStorage),
+      )..add(const PlayerInitQueueRequested());
+      addTearDown(() async {
+        await playerBloc.close();
+        await fakeService.dispose();
+      });
+
+      await tester.pumpWidget(
+        BlocProvider<PlayerBloc>.value(
+          value: playerBloc,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const ListenPage(),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      expect(find.text('Starlight Dream'), findsOneWidget);
+      expect(find.text('Luna Ray'), findsOneWidget);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      expect(find.text('Queue (2 tracks)'), findsOneWidget);
+    });
+
+    testWidgets('ListenPage does not flash empty state while restoring or starting playback', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeStorage = _FakeSecureStorage();
+      await ListenLocalDataSourceImpl(secureStorage: fakeStorage).savePlaybackState(
+        SavedPlaybackState(
+          playlist: [song1],
+          currentIndex: 0,
+          position: const Duration(seconds: 20),
+          totalDuration: song1.duration,
+        ),
+      );
+
+      final fakeService = FakeAudioPlayerService();
+      final restoringBloc = PlayerBloc(
+        audioPlayerService: fakeService,
+        localDataSource: ListenLocalDataSourceImpl(secureStorage: fakeStorage),
+      )..add(const PlayerInitQueueRequested());
+      addTearDown(() async {
+        await restoringBloc.close();
+        await fakeService.dispose();
+      });
+
+      // Pump first frame immediately before async restore completes
+      await tester.pumpWidget(
+        BlocProvider<PlayerBloc>.value(
+          value: restoringBloc,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const ListenPage(),
+          ),
+        ),
+      );
+
+      expect(find.text('Chưa có bài hát nào được chọn'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      expect(find.text('Solar Echoes'), findsOneWidget);
+      expect(find.text('Chưa có bài hát nào được chọn'), findsNothing);
+
+      // Also verify pending playPlaylist() does not flash empty state on frame 1
+      final playService = FakeAudioPlayerService();
+      final playBloc = PlayerBloc(audioPlayerService: playService);
+      addTearDown(() async {
+        await playBloc.close();
+        await playService.dispose();
+      });
+
+      playBloc.playPlaylist([song2.toMap()]);
+      await tester.pumpWidget(
+        BlocProvider<PlayerBloc>.value(
+          value: playBloc,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const ListenPage(),
+          ),
+        ),
+      );
+
+      expect(find.text('Chưa có bài hát nào được chọn'), findsNothing);
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(find.text('Starlight Dream'), findsOneWidget);
     });
   });
 }

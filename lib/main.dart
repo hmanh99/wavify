@@ -17,6 +17,7 @@ import 'features/history/presentation/bloc/history_bloc.dart';
 import 'features/history/presentation/bloc/history_event.dart';
 import 'features/home/presentation/bloc/home_bloc.dart';
 import 'features/home/presentation/bloc/home_event.dart';
+import 'features/listen/data/datasources/listen_local_data_source.dart';
 import 'features/listen/presentation/bloc/player_bloc.dart';
 import 'features/listen/presentation/bloc/player_event.dart';
 import 'features/favorite/presentation/bloc/playlist_bloc.dart';
@@ -29,6 +30,9 @@ import 'features/upload/presentation/bloc/upload_event.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initDependencies();
+  if (sl.isRegistered<ListenLocalDataSource>()) {
+    await sl<ListenLocalDataSource>().loadPlaybackState();
+  }
 
   runApp(const MyApp());
 }
@@ -79,40 +83,81 @@ class MyApp extends StatelessWidget {
               sl<PlayerBloc>()..add(const PlayerInitQueueRequested()),
         ),
       ],
-      child: BlocListener<AuthBloc, AuthState>(
-        listener: (context, authState) {
-          if (authState is AuthAuthenticated) {
-            context.read<HomeBloc>().add(const HomeLoadSongsRequested());
-            context.read<HistoryBloc>().add(const HistoryLoadRequested());
-            context.read<FavoriteBloc>().add(const LoadFavoritesRequested());
-            context.read<PlaylistBloc>().add(const LoadPlaylistsRequested());
-            context.read<ProfileBloc>().add(const ProfileLoadRequested());
-            context.read<UploadBloc>().add(const LoadMySongsRequested());
-          } else if (authState is AuthUnauthenticated) {
-            context.read<FavoriteBloc>().add(const ClearFavoritesRequested());
-            context.read<HistoryBloc>().add(const HistorySessionCleared());
-          }
-        },
-        child: BlocBuilder<LocaleBloc, LocaleState>(
-        builder: (context, localeState) {
-          return BlocBuilder<ThemeBloc, ThemeState>(
-            builder: (context, themeState) {
-              return MaterialApp.router(
-                title: 'Wavify',
-                debugShowCheckedModeBanner: false,
-                theme: AppTheme.lightTheme,
-                darkTheme: AppTheme.darkTheme,
-                themeMode: themeState.themeMode,
-                routerConfig: AppRouter.router,
-                locale: localeState.locale,
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: AppLocalizations.localizationsDelegates,
+      child: _PlayerLifecycleWatcher(
+        child: BlocListener<AuthBloc, AuthState>(
+          listener: (context, authState) {
+            if (authState is AuthAuthenticated) {
+              context.read<HomeBloc>().add(const HomeLoadSongsRequested());
+              context.read<HistoryBloc>().add(const HistoryLoadRequested());
+              context.read<FavoriteBloc>().add(const LoadFavoritesRequested());
+              context.read<PlaylistBloc>().add(const LoadPlaylistsRequested());
+              context.read<ProfileBloc>().add(const ProfileLoadRequested());
+              context.read<UploadBloc>().add(const LoadMySongsRequested());
+            } else if (authState is AuthUnauthenticated) {
+              context.read<FavoriteBloc>().add(const ClearFavoritesRequested());
+              context.read<HistoryBloc>().add(const HistorySessionCleared());
+              context.read<PlayerBloc>().add(const PlayerSessionCleared());
+            }
+          },
+          child: BlocBuilder<LocaleBloc, LocaleState>(
+            builder: (context, localeState) {
+              return BlocBuilder<ThemeBloc, ThemeState>(
+                builder: (context, themeState) {
+                  return MaterialApp.router(
+                    title: 'Wavify',
+                    debugShowCheckedModeBanner: false,
+                    theme: AppTheme.lightTheme,
+                    darkTheme: AppTheme.darkTheme,
+                    themeMode: themeState.themeMode,
+                    routerConfig: AppRouter.router,
+                    locale: localeState.locale,
+                    supportedLocales: AppLocalizations.supportedLocales,
+                    localizationsDelegates:
+                        AppLocalizations.localizationsDelegates,
+                  );
+                },
               );
             },
-          );
-        },
-      ),
+          ),
+        ),
       ),
     );
   }
+}
+
+class _PlayerLifecycleWatcher extends StatefulWidget {
+  final Widget child;
+
+  const _PlayerLifecycleWatcher({required this.child});
+
+  @override
+  State<_PlayerLifecycleWatcher> createState() =>
+      _PlayerLifecycleWatcherState();
+}
+
+class _PlayerLifecycleWatcherState extends State<_PlayerLifecycleWatcher>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      context.read<PlayerBloc>().add(const PlayerPersistStateRequested());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

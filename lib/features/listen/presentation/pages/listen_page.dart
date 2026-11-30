@@ -93,6 +93,17 @@ class _ListenPageViewState extends State<_ListenPageView> {
     }
   }
 
+  bool _hasPlayableArgument(Object? arg) {
+    if (arg is PlaybackArgument && arg.playlist.isNotEmpty) {
+      return true;
+    }
+    if (arg is Map<String, dynamic>) {
+      final playlist = arg['playlist'];
+      return playlist is List && playlist.isNotEmpty;
+    }
+    return false;
+  }
+
   void _openQueue(BuildContext context, PlayerState state) {
     PlaylistQueueSheet.show(
       context,
@@ -123,6 +134,18 @@ class _ListenPageViewState extends State<_ListenPageView> {
         final SongModel? song = state.currentSong;
 
         if (song == null) {
+          final isLoadingPlayback = state.isRestoring ||
+              context.read<PlayerBloc>().hasPendingPlayback ||
+              _hasPlayableArgument(widget.argument);
+          if (isLoadingPlayback) {
+            return Scaffold(
+              backgroundColor: context.theme.scaffoldBackgroundColor,
+              body: const Center(
+                child: CircularProgressIndicator.adaptive(),
+              ),
+            );
+          }
+
           return Scaffold(
             backgroundColor: context.theme.scaffoldBackgroundColor,
             body: SafeArea(

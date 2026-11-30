@@ -183,10 +183,40 @@
   "seeMore": "Xem thêm",
   "allFavoritesTitle": "Tất cả yêu thích",
   "searchFavoritesHint": "Tìm bài hát hoặc playlist yêu thích...",
+  "firstPage": "Trang đầu",
   "previousPage": "Trang trước",
   "nextPage": "Trang sau",
+  "lastPage": "Trang cuối",
+  "goToPage": "Đi tới trang",
+  "enterPageNumberHint": "Nhập số trang (1-{total})",
+  "@enterPageNumberHint": {
+    "placeholders": {
+      "total": { "type": "int" }
+    }
+  },
+  "invalidPageNumber": "Vui lòng nhập số trang từ 1 đến {total}",
+  "@invalidPageNumber": {
+    "placeholders": {
+      "total": { "type": "int" }
+    }
+  },
+  "pageOfTotal": "Trang {current}/{total}",
+  "@pageOfTotal": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "showingSongsRange": "{start}-{end} / {total} bài hát",
   "@showingSongsRange": {
+    "placeholders": {
+      "start": { "type": "int" },
+      "end": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "showingPlaylistsRange": "{start}-{end} / {total} playlist",
+  "@showingPlaylistsRange": {
     "placeholders": {
       "start": { "type": "int" },
       "end": { "type": "int" },

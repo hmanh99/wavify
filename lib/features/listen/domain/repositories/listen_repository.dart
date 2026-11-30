@@ -1,4 +1,5 @@
 import '../entities/audio_player_status.dart';
+import '../entities/saved_playback_state.dart';
 
 abstract class ListenRepository {
   Stream<AudioPlayerStatus> get statusStream;
@@ -17,5 +18,8 @@ abstract class ListenRepository {
   Future<void> seek(Duration newPosition);
   Future<void> setVolume(double volume);
   Future<void> recordListenHistory(String songId);
+  Future<void> savePlaybackState(SavedPlaybackState state);
+  Future<SavedPlaybackState?> loadPlaybackState();
+  Future<void> clearPlaybackState();
   Future<void> dispose();
 }

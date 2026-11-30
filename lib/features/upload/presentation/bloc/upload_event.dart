@@ -56,7 +56,13 @@ class UploadProgressUpdated extends UploadEvent {
 }
 
 class LoadMySongsRequested extends UploadEvent {
-  const LoadMySongsRequested();
+  final int page;
+  final int size;
+
+  const LoadMySongsRequested({this.page = 0, this.size = 10});
+
+  @override
+  List<Object?> get props => [page, size];
 }
 
 class UpdateSongSubmitted extends UploadEvent {

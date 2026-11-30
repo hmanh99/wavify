@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/l10n/app_l10n.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/music_artwork.dart';
 import '../../data/models/album_model.dart';
@@ -12,6 +13,11 @@ class FavouriteAlbumsSection extends StatelessWidget {
   final VoidCallback? onCreatePlaylistTap;
   final Set<String> favoriteAlbumIds;
   final ValueChanged<AlbumModel>? onToggleFavorite;
+  final int currentPage;
+  final int pageSize;
+  final int totalPages;
+  final int? totalElements;
+  final ValueChanged<int>? onPageChanged;
 
   const FavouriteAlbumsSection({
     super.key,
@@ -20,6 +26,11 @@ class FavouriteAlbumsSection extends StatelessWidget {
     this.onCreatePlaylistTap,
     this.favoriteAlbumIds = const {},
     this.onToggleFavorite,
+    this.currentPage = 0,
+    this.pageSize = 10,
+    this.totalPages = 1,
+    this.totalElements,
+    this.onPageChanged,
   });
 
   @override
@@ -84,6 +95,22 @@ class FavouriteAlbumsSection extends StatelessWidget {
               ],
             ),
           ),
+        if (totalPages > 1 && onPageChanged != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppPaginationBar(
+            currentPage: currentPage + 1,
+            totalPages: totalPages,
+            startItem: albums.isEmpty ? 0 : currentPage * pageSize + 1,
+            endItem: currentPage * pageSize + albums.length,
+            totalItems: totalElements ?? albums.length,
+            summaryText: context.l10n.showingPlaylistsRange(
+              albums.isEmpty ? 0 : currentPage * pageSize + 1,
+              currentPage * pageSize + albums.length,
+              totalElements ?? albums.length,
+            ),
+            onPageChanged: (page) => onPageChanged!(page - 1),
+          ),
+        ],
       ],
     );
   }

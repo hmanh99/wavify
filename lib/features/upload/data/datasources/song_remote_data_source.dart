@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http_parser/http_parser.dart';
 
+import '../../../../core/models/paginated_result.dart';
 import '../models/song_creation_request_model.dart';
 import '../models/song_response_model.dart';
 import '../models/song_update_request_model.dart';
@@ -26,6 +27,11 @@ abstract class SongRemoteDataSource {
   Future<void> deleteSong(String songId);
 
   Future<List<SongResponseModel>> getMySongs();
+
+  Future<PaginatedResult<SongResponseModel>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  });
 }
 
 class SongRemoteDataSourceImpl implements SongRemoteDataSource {
@@ -134,25 +140,29 @@ class SongRemoteDataSourceImpl implements SongRemoteDataSource {
 
   @override
   Future<List<SongResponseModel>> getMySongs() async {
+    final pageResult = await getMySongsPage(page: 0, size: 50);
+    return pageResult.items;
+  }
+
+  @override
+  Future<PaginatedResult<SongResponseModel>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
     try {
-      final response = await dio.get('/api/v1/songs/my-songs');
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
+      final response = await dio.get(
+        '/api/v1/songs/my-songs',
+        queryParameters: {'page': resolvedPage, 'size': resolvedSize},
+      );
 
-      final dynamic data = response.data;
-      List<dynamic> items = [];
-
-      if (data is Map<String, dynamic>) {
-        if (data.containsKey('result') && data['result'] is List) {
-          items = data['result'] as List<dynamic>;
-        } else if (data.containsKey('data') && data['data'] is List) {
-          items = data['data'] as List<dynamic>;
-        }
-      } else if (data is List) {
-        items = data;
-      }
-
-      return items
-          .map((item) => SongResponseModel.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        SongResponseModel.fromJson,
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tải danh sách bài hát của bạn');
     }

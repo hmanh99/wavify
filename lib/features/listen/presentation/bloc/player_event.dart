@@ -92,3 +92,11 @@ class PlayerFavoritesSynced extends PlayerEvent {
   @override
   List<Object?> get props => [favouriteSongIds];
 }
+
+class PlayerPersistStateRequested extends PlayerEvent {
+  const PlayerPersistStateRequested();
+}
+
+class PlayerSessionCleared extends PlayerEvent {
+  const PlayerSessionCleared();
+}

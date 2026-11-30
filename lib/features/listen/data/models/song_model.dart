@@ -39,11 +39,14 @@ class SongModel extends PlayerSongEntity {
 
     Duration resolvedDuration = const Duration(minutes: 3, seconds: 15);
     final rawDuration = map['duration'];
+    final rawDurationMs = map['durationMs'] ?? map['duration_ms'];
     final rawDurationSec = map['durationSec'] ?? map['duration_sec'];
     if (rawDuration is Duration) {
       if (rawDuration.inSeconds > 0) {
         resolvedDuration = rawDuration;
       }
+    } else if (rawDurationMs is num && rawDurationMs > 0) {
+      resolvedDuration = Duration(milliseconds: rawDurationMs.toInt());
     } else if (rawDuration is num && rawDuration > 0) {
       resolvedDuration = Duration(seconds: rawDuration.toInt());
     } else if (rawDurationSec is num && rawDurationSec > 0) {
@@ -75,6 +78,21 @@ class SongModel extends PlayerSongEntity {
       );
     }
     throw ArgumentError('Unsupported song payload type: ${payload.runtimeType}');
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'title': title,
+      'artist': artist,
+      'album': album,
+      'coverUrl': coverUrl,
+      'durationMs': duration.inMilliseconds,
+      'durationSec': duration.inSeconds,
+      'streams': streams,
+      'isFavourite': isFavourite,
+      'fileUrl': fileUrl,
+    };
   }
 
   SongModel copyWith({

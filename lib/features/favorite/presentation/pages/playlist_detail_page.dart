@@ -10,6 +10,7 @@ import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_primary_button.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/app_top_bar.dart';
@@ -241,22 +242,23 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   },
                 ),
               if (isOwner) ...[
-                IconButton(
-                  icon: Icon(
-                    _isReorderMode
-                        ? Icons.check_circle_rounded
-                        : Icons.swap_vert_rounded,
-                    color: _isReorderMode
-                        ? colorScheme.primary
-                        : colorScheme.onSurface,
+                if (state.playlistSongsTotalPages <= 1)
+                  IconButton(
+                    icon: Icon(
+                      _isReorderMode
+                          ? Icons.check_circle_rounded
+                          : Icons.swap_vert_rounded,
+                      color: _isReorderMode
+                          ? colorScheme.primary
+                          : colorScheme.onSurface,
+                    ),
+                    tooltip: _isReorderMode
+                        ? context.l10n.doneReordering
+                        : context.l10n.reorderSongs,
+                    onPressed: () {
+                      setState(() => _isReorderMode = !_isReorderMode);
+                    },
                   ),
-                  tooltip: _isReorderMode
-                      ? context.l10n.doneReordering
-                      : context.l10n.reorderSongs,
-                  onPressed: () {
-                    setState(() => _isReorderMode = !_isReorderMode);
-                  },
-                ),
                 PopupMenuButton<String>(
                   tooltip: context.l10n.editPlaylist,
                   icon: Icon(
@@ -313,7 +315,11 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
               backgroundColor: appColors.cardSurface,
               onRefresh: () async {
                 context.read<PlaylistBloc>().add(
-                  LoadPlaylistDetailRequested(widget.playlistId),
+                  LoadPlaylistDetailRequested(
+                    widget.playlistId,
+                    page: state.playlistSongsPage,
+                    size: state.playlistSongsPageSize,
+                  ),
                 );
               },
               child: CustomScrollView(
@@ -378,7 +384,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                       runSpacing: AppSpacing.xs,
                                       children: [
                                         Text(
-                                          '${context.l10n.tracksCount(songs.length)} • $durationText',
+                                          '${context.l10n.tracksCount(state.playlistSongsTotalElements > 0 ? state.playlistSongsTotalElements : (playlist.songCount > 0 ? playlist.songCount : songs.length))} • $durationText',
                                           style: textTheme.bodySmall?.copyWith(
                                             color: appColors.textMuted,
                                             fontWeight: FontWeight.w600,
@@ -500,18 +506,22 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 720),
-                            child: AppCard(
-                              showBorder: true,
-                              borderRadius: AppRadius.lg,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.md,
-                                vertical: AppSpacing.xs,
-                              ),
-                              child: ReorderableListView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                buildDefaultDragHandles: _isReorderMode,
-                                itemCount: songs.length,
+                            child: Column(
+                              children: [
+                                AppCard(
+                                  showBorder: true,
+                                  borderRadius: AppRadius.lg,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                    vertical: AppSpacing.xs,
+                                  ),
+                                  child: ReorderableListView.builder(
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    buildDefaultDragHandles:
+                                        _isReorderMode &&
+                                        state.playlistSongsTotalPages <= 1,
+                                    itemCount: songs.length,
                                 onReorder: (oldIndex, newIndex) {
                                   context.read<PlaylistBloc>().add(
                                     ReorderPlaylistSongsRequested(
@@ -574,7 +584,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                                 SizedBox(
                                                   width: 26,
                                                   child: Text(
-                                                    '${index + 1}',
+                                                    '${(state.playlistSongsPage * state.playlistSongsPageSize) + index + 1}',
                                                     style: textTheme.bodySmall
                                                         ?.copyWith(
                                                           color: appColors
@@ -695,6 +705,37 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                   );
                                 },
                               ),
+                            ),
+                                if (state.playlistSongsTotalPages > 1) ...[
+                                  const SizedBox(height: AppSpacing.lg),
+                                  AppPaginationBar(
+                                    currentPage: state.playlistSongsPage + 1,
+                                    totalPages: state.playlistSongsTotalPages,
+                                    startItem: songs.isEmpty
+                                        ? 0
+                                        : state.playlistSongsPage *
+                                                state.playlistSongsPageSize +
+                                            1,
+                                    endItem: state.playlistSongsPage *
+                                            state.playlistSongsPageSize +
+                                        songs.length,
+                                    totalItems:
+                                        state.playlistSongsTotalElements > 0
+                                        ? state.playlistSongsTotalElements
+                                        : songs.length,
+                                    onPageChanged: (page) {
+                                      setState(() => _isReorderMode = false);
+                                      context.read<PlaylistBloc>().add(
+                                        LoadPlaylistSongsPageRequested(
+                                          playlist.id,
+                                          page: page - 1,
+                                          size: state.playlistSongsPageSize,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ),

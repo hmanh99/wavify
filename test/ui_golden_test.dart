@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wavify/core/l10n/app_l10n.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/theme/app_theme.dart';
 import 'package:wavify/features/home/domain/entities/song_entity.dart';
 import 'package:wavify/features/home/domain/repositories/home_repository.dart';
@@ -27,6 +28,18 @@ class _GoldenHomeRepo implements HomeRepository {
   @override
   Future<List<SongEntity>> getAllSongs({int page = 0, int size = 50}) async =>
       const [];
+
+  @override
+  Future<PaginatedResult<SongEntity>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async => PaginatedResult<SongEntity>(
+    items: const [],
+    page: page,
+    size: size,
+    totalElements: 0,
+    totalPages: 1,
+  );
 }
 
 class _GoldenProfileRepo implements ProfileRepository {

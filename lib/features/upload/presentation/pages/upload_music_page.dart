@@ -568,6 +568,18 @@ class _UploadMusicViewState extends State<_UploadMusicView>
                       child: MySongsListView(
                         songs: state.songs,
                         isLoading: isLoadingList,
+                        currentPage: state.currentPage,
+                        pageSize: state.pageSize,
+                        totalPages: state.totalPages,
+                        totalElements: state.totalElements,
+                        onPageChanged: (page) {
+                          context.read<UploadBloc>().add(
+                            LoadMySongsRequested(
+                              page: page,
+                              size: state.pageSize,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),

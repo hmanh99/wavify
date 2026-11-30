@@ -18,11 +18,34 @@ class HistoryLoading extends HistoryState {
 
 class HistoryLoaded extends HistoryState {
   final List<HistoryEntity> history;
+  final int currentPage;
+  final int pageSize;
+  final int? _totalPages;
+  final int? _totalElements;
 
-  const HistoryLoaded(this.history);
+  const HistoryLoaded(
+    this.history, {
+    this.currentPage = 0,
+    this.pageSize = 10,
+    int? totalPages,
+    int? totalElements,
+  }) : _totalPages = totalPages,
+       _totalElements = totalElements;
+
+  int get totalElements => _totalElements ?? history.length;
+
+  int get totalPages =>
+      _totalPages ??
+      (history.isEmpty ? 1 : ((history.length + pageSize - 1) ~/ pageSize));
 
   @override
-  List<Object?> get props => [history];
+  List<Object?> get props => [
+    history,
+    currentPage,
+    pageSize,
+    totalPages,
+    totalElements,
+  ];
 }
 
 class HistoryFailure extends HistoryState {

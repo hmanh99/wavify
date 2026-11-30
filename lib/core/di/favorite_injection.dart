@@ -19,6 +19,7 @@ import '../../features/favorite/domain/usecases/get_favorite_playlists_usecase.d
 import '../../features/favorite/domain/usecases/get_favorite_songs_usecase.dart';
 import '../../features/favorite/domain/usecases/get_my_playlists_usecase.dart';
 import '../../features/favorite/domain/usecases/get_playlist_detail_usecase.dart';
+import '../../features/favorite/domain/usecases/get_playlist_songs_usecase.dart';
 import '../../features/favorite/domain/usecases/remove_favorite_playlist_usecase.dart';
 import '../../features/favorite/domain/usecases/remove_favorite_song_usecase.dart';
 import '../../features/favorite/domain/usecases/remove_song_from_playlist_usecase.dart';
@@ -129,6 +130,11 @@ Future<void> initFavoriteDependencies({
       () => GetPlaylistDetailUseCase(sl<PlaylistRepository>()),
     );
   }
+  if (!sl.isRegistered<GetPlaylistSongsUseCase>()) {
+    sl.registerLazySingleton(
+      () => GetPlaylistSongsUseCase(sl<PlaylistRepository>()),
+    );
+  }
   if (!sl.isRegistered<CreatePlaylistUseCase>()) {
     sl.registerLazySingleton(
       () => CreatePlaylistUseCase(sl<PlaylistRepository>()),
@@ -190,6 +196,7 @@ Future<void> initFavoriteDependencies({
       () => PlaylistBloc(
         getMyPlaylistsUseCase: sl<GetMyPlaylistsUseCase>(),
         getPlaylistDetailUseCase: sl<GetPlaylistDetailUseCase>(),
+        getPlaylistSongsUseCase: sl<GetPlaylistSongsUseCase>(),
         createPlaylistUseCase: sl<CreatePlaylistUseCase>(),
         updatePlaylistUseCase: sl<UpdatePlaylistUseCase>(),
         deletePlaylistUseCase: sl<DeletePlaylistUseCase>(),

@@ -10,13 +10,21 @@ abstract class HomeEvent extends Equatable {
 }
 
 class HomeLoadSongsRequested extends HomeEvent {
-  const HomeLoadSongsRequested();
+  final int page;
+  final int size;
+
+  const HomeLoadSongsRequested({this.page = 0, this.size = 10});
+
+  @override
+  List<Object?> get props => [page, size];
 }
 
 class HomeRefreshRequested extends HomeEvent {
   final Completer<void>? completer;
+  final int? page;
+  final int? size;
 
-  const HomeRefreshRequested({this.completer});
+  const HomeRefreshRequested({this.completer, this.page, this.size});
 }
 
 class HomeSearchQueryChanged extends HomeEvent {

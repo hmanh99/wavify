@@ -9,20 +9,53 @@ abstract class PlaylistEvent extends Equatable {
 }
 
 class LoadPlaylistsRequested extends PlaylistEvent {
-  const LoadPlaylistsRequested();
+  final int page;
+  final int size;
+
+  const LoadPlaylistsRequested({this.page = 0, this.size = 10});
+
+  @override
+  List<Object?> get props => [page, size];
 }
 
 class RefreshPlaylistsRequested extends PlaylistEvent {
-  const RefreshPlaylistsRequested();
+  final int? page;
+  final int? size;
+
+  const RefreshPlaylistsRequested({this.page, this.size});
+
+  @override
+  List<Object?> get props => [page, size];
 }
 
 class LoadPlaylistDetailRequested extends PlaylistEvent {
   final String playlistId;
+  final int page;
+  final int size;
 
-  const LoadPlaylistDetailRequested(this.playlistId);
+  const LoadPlaylistDetailRequested(
+    this.playlistId, {
+    this.page = 0,
+    this.size = 10,
+  });
 
   @override
-  List<Object?> get props => [playlistId];
+  List<Object?> get props => [playlistId, page, size];
+}
+
+class LoadPlaylistSongsPageRequested extends PlaylistEvent {
+  final String playlistId;
+  final int page;
+  final int size;
+
+  const LoadPlaylistSongsPageRequested(
+    this.playlistId, {
+    this.page = 0,
+    this.size = 10,
+  });
+
+  @override
+  List<Object?> get props => [playlistId, page, size];
 }
 
 class CreatePlaylistSubmitted extends PlaylistEvent {

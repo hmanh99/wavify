@@ -6,8 +6,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/services/playback_bridge.dart';
 import '../../data/datasources/audio_player_service.dart';
+import '../../data/datasources/listen_local_data_source.dart';
 import '../../data/models/song_model.dart';
 import '../../data/repositories/listen_repository_impl.dart';
+import '../../domain/entities/saved_playback_state.dart';
 import '../../domain/repositories/listen_repository.dart';
 import '../../domain/usecases/pause_song_usecase.dart';
 import '../../domain/usecases/play_song_usecase.dart';
@@ -74,6 +76,12 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
 
   bool _hasRecordedCurrentTrack = false;
   bool _advancedForCurrentTrack = false;
+  int _lastSavedPositionSec = -1;
+  int _pendingPlayRequests = 0;
+  int _pendingRestoreRequests = 0;
+
+  bool get hasPendingPlayback =>
+      _pendingPlayRequests > 0 || _pendingRestoreRequests > 0;
 
   PlayerBloc._({
     required this.repository,
@@ -100,6 +108,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     SeekSongUseCase? seekSongUseCase,
     RecordListenHistoryUseCase? recordListenHistoryUseCase,
     AudioPlayerService? audioPlayerService,
+    ListenLocalDataSource? localDataSource,
     TrackListenCallback? onRecordHistory,
     ToggleFavoriteSongCallback? onToggleFavoriteSong,
   }) {
@@ -107,6 +116,7 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
         (audioPlayerService != null
             ? ListenRepositoryImpl(
                 audioPlayerService: audioPlayerService,
+                localDataSource: localDataSource,
                 onRecordHistory: onRecordHistory,
               )
             : throw ArgumentError('Either repository or audioPlayerService must be provided'));
@@ -133,6 +143,16 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
   ValueListenable<Set<String>> get favouriteSongIdsListenable => _favouriteSongIdsNotifier;
 
   @override
+  void add(PlayerEvent event) {
+    if (event is PlayerPlayPlaylistRequested || event is PlayerPlaySongRequested) {
+      _pendingPlayRequests++;
+    } else if (event is PlayerInitQueueRequested && event.playlist.isEmpty) {
+      _pendingRestoreRequests++;
+    }
+    super.add(event);
+  }
+
+  @override
   void playPlaylist(List<Map<String, dynamic>> playlist, {int initialIndex = 0}) {
     add(PlayerPlayPlaylistRequested(playlist: playlist, initialIndex: initialIndex));
   }
@@ -150,6 +170,8 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     on<PlayerRepeatToggled>(_onRepeatToggled);
     on<PlayerFavoriteToggled>(_onFavoriteToggled);
     on<PlayerFavoritesSynced>(_onFavoritesSynced);
+    on<PlayerPersistStateRequested>(_onPersistStateRequested);
+    on<PlayerSessionCleared>(_onSessionCleared);
 
     on<_PlayerStatusUpdated>(_onStatusUpdated);
     on<_PlayerPositionUpdated>(_onPositionUpdated);
@@ -178,13 +200,58 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
   ) async {
     final songs = event.playlist.map(SongModel.fromPayload).toList();
     if (songs.isEmpty) {
-      emit(state.copyWith(
-        playlist: const [],
-        currentIndex: 0,
-        currentPosition: Duration.zero,
-        totalDuration: Duration.zero,
-        isPlaying: false,
-      ));
+      try {
+        if (state.playlist.isNotEmpty) {
+          return;
+        }
+        emit(state.copyWith(isRestoring: true));
+        final saved = await repository.loadPlaybackState();
+        if (saved != null && saved.playlist.isNotEmpty) {
+          final restoredSongs = saved.playlist.map(SongModel.fromEntity).toList();
+          final targetIndex =
+              saved.currentIndex.clamp(0, restoredSongs.length - 1);
+          final currentSong = restoredSongs[targetIndex];
+          final totalDuration = saved.totalDuration > Duration.zero
+              ? saved.totalDuration
+              : currentSong.duration;
+          final clampedPosition = saved.position < Duration.zero
+              ? Duration.zero
+              : (totalDuration > Duration.zero && saved.position > totalDuration
+                  ? totalDuration
+                  : saved.position);
+          final favIds = Set<String>.from(state.favouriteSongIds)
+            ..addAll(restoredSongs.where((s) => s.isFavourite).map((s) => s.id));
+
+          _favouriteSongIdsNotifier.value = favIds;
+          _lastSavedPositionSec = clampedPosition.inSeconds;
+
+          emit(state.copyWith(
+            playlist: restoredSongs,
+            currentIndex: targetIndex,
+            currentPosition: clampedPosition,
+            totalDuration: totalDuration,
+            isPlaying: false,
+            status: AudioPlayerStatus.initial,
+            isShuffle: saved.isShuffle,
+            isRepeat: saved.isRepeat,
+            isRestoring: false,
+            favouriteSongIds: favIds,
+          ));
+          return;
+        }
+
+        emit(state.copyWith(
+          playlist: const [],
+          currentIndex: 0,
+          currentPosition: Duration.zero,
+          totalDuration: Duration.zero,
+          isPlaying: false,
+          isRestoring: false,
+        ));
+      } finally {
+        _pendingRestoreRequests =
+            (_pendingRestoreRequests - 1).clamp(0, 1000000);
+      }
       return;
     }
 
@@ -193,27 +260,35 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
       ..addAll(songs.where((s) => s.isFavourite).map((s) => s.id));
 
     _favouriteSongIdsNotifier.value = favIds;
+    _lastSavedPositionSec = 0;
 
-    emit(state.copyWith(
+    final nextState = state.copyWith(
       playlist: songs,
       currentIndex: targetIndex,
       currentPosition: Duration.zero,
       totalDuration: songs[targetIndex].duration,
       isPlaying: false,
+      isRestoring: false,
       favouriteSongIds: favIds,
-    ));
+    );
+    emit(nextState);
+    _schedulePersistState(nextState);
   }
 
   Future<void> _onPlaySong(
     PlayerPlaySongRequested event,
     Emitter<PlayerState> emit,
   ) async {
-    final song = SongModel.fromPayload(event.song);
-    final existingIdx = state.playlist.indexWhere((s) => s.id == song.id);
-    if (existingIdx >= 0) {
-      await _playAtIndex(state.playlist, existingIdx, emit);
-    } else {
-      await _playAtIndex([song], 0, emit);
+    try {
+      final song = SongModel.fromPayload(event.song);
+      final existingIdx = state.playlist.indexWhere((s) => s.id == song.id);
+      if (existingIdx >= 0) {
+        await _playAtIndex(state.playlist, existingIdx, emit);
+      } else {
+        await _playAtIndex([song], 0, emit);
+      }
+    } finally {
+      _pendingPlayRequests = (_pendingPlayRequests - 1).clamp(0, 1000000);
     }
   }
 
@@ -221,43 +296,66 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     PlayerPlayPlaylistRequested event,
     Emitter<PlayerState> emit,
   ) async {
-    final songs = event.playlist.map(SongModel.fromPayload).toList();
-    if (songs.isEmpty) return;
+    try {
+      final songs = event.playlist.map(SongModel.fromPayload).toList();
+      if (songs.isEmpty) return;
 
-    final targetIndex = event.initialIndex.clamp(0, songs.length - 1);
-    await _playAtIndex(songs, targetIndex, emit);
+      final targetIndex = event.initialIndex.clamp(0, songs.length - 1);
+      await _playAtIndex(songs, targetIndex, emit);
+    } finally {
+      _pendingPlayRequests = (_pendingPlayRequests - 1).clamp(0, 1000000);
+    }
   }
 
   Future<void> _playAtIndex(
     List<SongModel> playlist,
     int index,
-    Emitter<PlayerState> emit,
-  ) async {
+    Emitter<PlayerState> emit, {
+    Duration initialPosition = Duration.zero,
+  }) async {
     if (playlist.isEmpty || index < 0 || index >= playlist.length) return;
 
     _hasRecordedCurrentTrack = false;
     _advancedForCurrentTrack = false;
 
     final song = playlist[index];
+    final effectiveDuration =
+        (initialPosition > Duration.zero &&
+                state.currentIndex == index &&
+                state.totalDuration > Duration.zero)
+            ? state.totalDuration
+            : song.duration;
+    final resumePosition = (effectiveDuration > Duration.zero &&
+            initialPosition >= effectiveDuration)
+        ? Duration.zero
+        : (initialPosition < Duration.zero ? Duration.zero : initialPosition);
+
     final favIds = Set<String>.from(state.favouriteSongIds)
       ..addAll(playlist.where((s) => s.isFavourite).map((s) => s.id));
 
     _favouriteSongIdsNotifier.value = favIds;
+    _lastSavedPositionSec = resumePosition.inSeconds;
 
-    emit(state.copyWith(
+    final nextState = state.copyWith(
       playlist: playlist,
       currentIndex: index,
-      currentPosition: Duration.zero,
-      totalDuration: song.duration,
+      currentPosition: resumePosition,
+      totalDuration: effectiveDuration,
       isPlaying: true,
       status: AudioPlayerStatus.playing,
       favouriteSongIds: favIds,
-    ));
+    );
+    emit(nextState);
+    _schedulePersistState(nextState);
 
     await playSongUseCase(
       song.fileUrl,
-      fallbackDuration: song.duration,
+      fallbackDuration: effectiveDuration,
     );
+    if (resumePosition > Duration.zero) {
+      await seekSongUseCase(resumePosition);
+      emit(state.copyWith(currentPosition: resumePosition));
+    }
   }
 
   Future<void> _onPlayPauseToggled(
@@ -268,19 +366,28 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
 
     if (state.isPlaying) {
       await pauseSongUseCase();
-      emit(state.copyWith(
+      final nextState = state.copyWith(
         isPlaying: false,
         status: AudioPlayerStatus.paused,
-      ));
+      );
+      emit(nextState);
+      _schedulePersistState(nextState);
     } else {
       if (repository.currentStatus == AudioPlayerStatus.paused) {
         await resumeSongUseCase();
-        emit(state.copyWith(
+        final nextState = state.copyWith(
           isPlaying: true,
           status: AudioPlayerStatus.playing,
-        ));
+        );
+        emit(nextState);
+        _schedulePersistState(nextState);
       } else {
-        await _playAtIndex(state.playlist, state.currentIndex, emit);
+        await _playAtIndex(
+          state.playlist,
+          state.currentIndex,
+          emit,
+          initialPosition: state.currentPosition,
+        );
       }
     }
   }
@@ -321,7 +428,10 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     Emitter<PlayerState> emit,
   ) async {
     await seekSongUseCase(event.position);
-    emit(state.copyWith(currentPosition: event.position));
+    _lastSavedPositionSec = event.position.inSeconds;
+    final nextState = state.copyWith(currentPosition: event.position);
+    emit(nextState);
+    _schedulePersistState(nextState);
   }
 
   Future<void> _onSelectIndexRequested(
@@ -336,14 +446,18 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     PlayerShuffleToggled event,
     Emitter<PlayerState> emit,
   ) {
-    emit(state.copyWith(isShuffle: !state.isShuffle));
+    final nextState = state.copyWith(isShuffle: !state.isShuffle);
+    emit(nextState);
+    _schedulePersistState(nextState);
   }
 
   void _onRepeatToggled(
     PlayerRepeatToggled event,
     Emitter<PlayerState> emit,
   ) {
-    emit(state.copyWith(isRepeat: !state.isRepeat));
+    final nextState = state.copyWith(isRepeat: !state.isRepeat);
+    emit(nextState);
+    _schedulePersistState(nextState);
   }
 
   void _onFavoriteToggled(
@@ -364,7 +478,9 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     }
 
     _favouriteSongIdsNotifier.value = updatedFavs;
-    emit(state.copyWith(favouriteSongIds: updatedFavs));
+    final nextState = state.copyWith(favouriteSongIds: updatedFavs);
+    emit(nextState);
+    _schedulePersistState(nextState);
 
     if (onToggleFavoriteSong != null && song.id.isNotEmpty) {
       unawaited(
@@ -379,17 +495,47 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
   ) {
     final synced = Set<String>.from(event.favouriteSongIds);
     _favouriteSongIdsNotifier.value = synced;
-    emit(state.copyWith(favouriteSongIds: synced));
+    final nextState = state.copyWith(favouriteSongIds: synced);
+    emit(nextState);
+    _schedulePersistState(nextState);
+  }
+
+  Future<void> _onPersistStateRequested(
+    PlayerPersistStateRequested event,
+    Emitter<PlayerState> emit,
+  ) async {
+    await _persistState(state);
+  }
+
+  Future<void> _onSessionCleared(
+    PlayerSessionCleared event,
+    Emitter<PlayerState> emit,
+  ) async {
+    if (state.isPlaying || repository.currentStatus == AudioPlayerStatus.paused) {
+      await stopSongUseCase();
+    }
+    _hasRecordedCurrentTrack = false;
+    _advancedForCurrentTrack = false;
+    _lastSavedPositionSec = -1;
+    _favouriteSongIdsNotifier.value = const {};
+    emit(const PlayerState());
+    await repository.clearPlaybackState();
   }
 
   void _onStatusUpdated(
     _PlayerStatusUpdated event,
     Emitter<PlayerState> emit,
   ) {
-    emit(state.copyWith(
+    final nextState = state.copyWith(
       status: event.status,
       isPlaying: event.status == AudioPlayerStatus.playing,
-    ));
+    );
+    emit(nextState);
+    if (event.status == AudioPlayerStatus.paused ||
+        event.status == AudioPlayerStatus.stopped ||
+        event.status == AudioPlayerStatus.completed) {
+      _schedulePersistState(nextState);
+    }
   }
 
   Future<void> _onPositionUpdated(
@@ -397,7 +543,15 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     Emitter<PlayerState> emit,
   ) async {
     final pos = event.position;
-    emit(state.copyWith(currentPosition: pos));
+    final nextState = state.copyWith(currentPosition: pos);
+    emit(nextState);
+
+    if (nextState.playlist.isNotEmpty &&
+        (_lastSavedPositionSec < 0 ||
+            (pos.inSeconds - _lastSavedPositionSec).abs() >= 3)) {
+      _lastSavedPositionSec = pos.inSeconds;
+      _schedulePersistState(nextState);
+    }
 
     final currentSong = state.currentSong;
     if (!_hasRecordedCurrentTrack &&
@@ -445,8 +599,37 @@ class PlayerBloc extends Bloc<PlayerEvent, PlayerState> implements PlaybackBridg
     }
   }
 
+  void _schedulePersistState(PlayerState targetState) {
+    if (targetState.playlist.isEmpty) return;
+    unawaited(_persistState(targetState).catchError((_) {}));
+  }
+
+  Future<void> _persistState(PlayerState targetState) async {
+    if (targetState.playlist.isEmpty) return;
+    final songsWithFavs = targetState.playlist
+        .map(
+          (song) => song.copyWith(
+            isFavourite: targetState.favouriteSongIds.contains(song.id),
+          ),
+        )
+        .toList();
+    await repository.savePlaybackState(
+      SavedPlaybackState(
+        playlist: songsWithFavs,
+        currentIndex: targetState.currentIndex.clamp(0, songsWithFavs.length - 1),
+        position: targetState.currentPosition,
+        totalDuration: targetState.totalDuration,
+        isShuffle: targetState.isShuffle,
+        isRepeat: targetState.isRepeat,
+      ),
+    );
+  }
+
   @override
   Future<void> close() async {
+    if (state.playlist.isNotEmpty) {
+      await _persistState(state).catchError((_) {});
+    }
     await _statusSub?.cancel();
     await _positionSub?.cancel();
     await _durationSub?.cancel();

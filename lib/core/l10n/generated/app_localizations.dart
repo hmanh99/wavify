@@ -1148,6 +1148,12 @@ abstract class AppLocalizations {
   /// **'Search favorite songs or playlists...'**
   String get searchFavoritesHint;
 
+  /// No description provided for @firstPage.
+  ///
+  /// In en, this message translates to:
+  /// **'First page'**
+  String get firstPage;
+
   /// No description provided for @previousPage.
   ///
   /// In en, this message translates to:
@@ -1160,11 +1166,47 @@ abstract class AppLocalizations {
   /// **'Next page'**
   String get nextPage;
 
+  /// No description provided for @lastPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Last page'**
+  String get lastPage;
+
+  /// No description provided for @goToPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to page'**
+  String get goToPage;
+
+  /// No description provided for @enterPageNumberHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter page (1-{total})'**
+  String enterPageNumberHint(int total);
+
+  /// No description provided for @invalidPageNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a page from 1 to {total}'**
+  String invalidPageNumber(int total);
+
+  /// No description provided for @pageOfTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {current}/{total}'**
+  String pageOfTotal(int current, int total);
+
   /// No description provided for @showingSongsRange.
   ///
   /// In en, this message translates to:
   /// **'{start}-{end} of {total} songs'**
   String showingSongsRange(int start, int end, int total);
+
+  /// No description provided for @showingPlaylistsRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{start}-{end} of {total} playlists'**
+  String showingPlaylistsRange(int start, int end, int total);
 }
 
 class _AppLocalizationsDelegate

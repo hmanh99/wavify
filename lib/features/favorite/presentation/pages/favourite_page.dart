@@ -256,6 +256,18 @@ class _FavouritePageState extends State<FavouritePage> {
               FavouriteAlbumsSection(
                 albums: myAlbumModels,
                 favoriteAlbumIds: favState.favoritePlaylistIds,
+                currentPage: playlistBloc?.state.playlistsPage ?? 0,
+                pageSize: playlistBloc?.state.playlistsPageSize ?? 10,
+                totalPages: playlistBloc?.state.playlistsTotalPages ?? 1,
+                totalElements: playlistBloc?.state.playlistsTotalElements,
+                onPageChanged: playlistBloc != null
+                    ? (page) => playlistBloc.add(
+                        LoadPlaylistsRequested(
+                          page: page,
+                          size: playlistBloc.state.playlistsPageSize,
+                        ),
+                      )
+                    : null,
                 onAlbumTap: (album) => _onPlaylistTap(context, album.id),
                 onCreatePlaylistTap: playlistBloc != null
                     ? () => CreateEditPlaylistDialog.show(context)

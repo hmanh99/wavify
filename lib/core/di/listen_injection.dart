@@ -1,8 +1,11 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../services/playback_bridge.dart';
 import '../../features/favorite/presentation/bloc/favorite_bloc.dart';
 import '../../features/favorite/presentation/bloc/favorite_event.dart';
 import '../../features/listen/data/datasources/audio_player_service.dart';
 import '../../features/listen/data/datasources/audio_player_service_impl.dart';
+import '../../features/listen/data/datasources/listen_local_data_source.dart';
 import '../../features/listen/data/repositories/listen_repository_impl.dart';
 import '../../features/listen/domain/repositories/listen_repository.dart';
 import '../../features/listen/domain/usecases/pause_song_usecase.dart';
@@ -19,12 +22,25 @@ import 'service_locator.dart';
 
 Future<void> initListenDependencies({
   AudioPlayerService? customAudioPlayerService,
+  ListenLocalDataSource? customLocalDataSource,
   TrackListenCallback? onRecordHistory,
 }) async {
-  // 1. Data Source
+  // 1. Data Sources
   if (!sl.isRegistered<AudioPlayerService>()) {
     sl.registerLazySingleton<AudioPlayerService>(
       () => customAudioPlayerService ?? AudioPlayerServiceImpl(),
+    );
+  }
+
+  if (!sl.isRegistered<ListenLocalDataSource>()) {
+    sl.registerLazySingleton<ListenLocalDataSource>(
+      () =>
+          customLocalDataSource ??
+          ListenLocalDataSourceImpl(
+            secureStorage: sl.isRegistered<FlutterSecureStorage>()
+                ? sl<FlutterSecureStorage>()
+                : null,
+          ),
     );
   }
 
@@ -33,6 +49,7 @@ Future<void> initListenDependencies({
     sl.registerLazySingleton<ListenRepository>(
       () => ListenRepositoryImpl(
         audioPlayerService: sl<AudioPlayerService>(),
+        localDataSource: sl<ListenLocalDataSource>(),
         onRecordHistory: onRecordHistory ??
             (sl.isRegistered<TrackListenCallback>()
                 ? sl<TrackListenCallback>()

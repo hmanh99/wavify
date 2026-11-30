@@ -6,6 +6,7 @@ import '../../../../core/l10n/app_l10n.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_primary_button.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/music_artwork.dart';
@@ -54,37 +55,66 @@ class AddMultipleSongsBottomSheet extends StatefulWidget {
 class _AddMultipleSongsBottomSheetState
     extends State<AddMultipleSongsBottomSheet> {
   final Set<String> _selectedSongIds = <String>{};
+  final Map<String, SongEntity> _selectedSongsById = <String, SongEntity>{};
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   List<SongEntity> _loadedSongs = [];
   bool _isLoading = false;
+  int _currentPage = 0;
+  int _pageSize = 10;
+  int _totalPages = 1;
+  int _totalElements = 0;
 
   @override
   void initState() {
     super.initState();
     if (widget.availableSongs != null) {
       _loadedSongs = widget.availableSongs!;
+      for (final s in _loadedSongs) {
+        _selectedSongsById[s.id] = s;
+      }
+      _totalElements = _loadedSongs.length;
     } else {
       _fetchAvailableSongs();
     }
   }
 
-  Future<void> _fetchAvailableSongs() async {
+  Future<void> _fetchAvailableSongs({int page = 0}) async {
     setState(() => _isLoading = true);
     try {
       if (sl.isRegistered<GetAvailableSongsUseCase>()) {
-        final songs = await sl<GetAvailableSongsUseCase>()();
+        final result = await sl<GetAvailableSongsUseCase>().getPage(
+          page: page,
+          size: _pageSize,
+        );
         if (mounted) {
           setState(() {
-            _loadedSongs = songs;
+            _loadedSongs = result.items;
+            for (final s in result.items) {
+              _selectedSongsById[s.id] = s;
+            }
+            _currentPage = result.page;
+            _pageSize = result.size;
+            _totalPages = result.totalPages;
+            _totalElements = result.totalElements;
             _isLoading = false;
           });
         }
       } else if (sl.isRegistered<PlaylistRepository>()) {
-        final songs = await sl<PlaylistRepository>().getAllSongs();
+        final result = await sl<PlaylistRepository>().getSongsPage(
+          page: page,
+          size: _pageSize,
+        );
         if (mounted) {
           setState(() {
-            _loadedSongs = songs;
+            _loadedSongs = result.items;
+            for (final s in result.items) {
+              _selectedSongsById[s.id] = s;
+            }
+            _currentPage = result.page;
+            _pageSize = result.size;
+            _totalPages = result.totalPages;
+            _totalElements = result.totalElements;
             _isLoading = false;
           });
         }
@@ -149,7 +179,10 @@ class _AddMultipleSongsBottomSheetState
   void _onConfirmAdd(List<SongEntity> availableSongs) {
     if (_selectedSongIds.isEmpty) return;
 
-    final songMap = {for (final s in availableSongs) s.id: s};
+    final songMap = {
+      ..._selectedSongsById,
+      for (final s in availableSongs) s.id: s,
+    };
     final selectedEntities = _selectedSongIds
         .map((id) => songMap[id])
         .whereType<SongEntity>()
@@ -410,6 +443,30 @@ class _AddMultipleSongsBottomSheetState
                           ),
                         );
                       },
+                    ),
+                  ),
+                if (widget.availableSongs == null && _totalPages > 1)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.sm,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                      ),
+                      child: AppPaginationBar(
+                        currentPage: _currentPage + 1,
+                        totalPages: _totalPages,
+                        startItem: _loadedSongs.isEmpty
+                            ? 0
+                            : _currentPage * _pageSize + 1,
+                        endItem: _currentPage * _pageSize + _loadedSongs.length,
+                        totalItems: _totalElements > 0
+                            ? _totalElements
+                            : _loadedSongs.length,
+                        onPageChanged: (page) =>
+                            _fetchAvailableSongs(page: page - 1),
+                      ),
                     ),
                   ),
               ],

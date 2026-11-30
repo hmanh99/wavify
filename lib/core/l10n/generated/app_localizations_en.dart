@@ -572,13 +572,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchFavoritesHint => 'Search favorite songs or playlists...';
 
   @override
+  String get firstPage => 'First page';
+
+  @override
   String get previousPage => 'Previous page';
 
   @override
   String get nextPage => 'Next page';
 
   @override
+  String get lastPage => 'Last page';
+
+  @override
+  String get goToPage => 'Go to page';
+
+  @override
+  String enterPageNumberHint(int total) {
+    return 'Enter page (1-$total)';
+  }
+
+  @override
+  String invalidPageNumber(int total) {
+    return 'Please enter a page from 1 to $total';
+  }
+
+  @override
+  String pageOfTotal(int current, int total) {
+    return 'Page $current/$total';
+  }
+
+  @override
   String showingSongsRange(int start, int end, int total) {
     return '$start-$end of $total songs';
+  }
+
+  @override
+  String showingPlaylistsRange(int start, int end, int total) {
+    return '$start-$end of $total playlists';
   }
 }

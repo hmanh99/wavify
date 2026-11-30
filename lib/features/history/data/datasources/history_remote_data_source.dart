@@ -1,11 +1,16 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/models/paginated_result.dart';
 import '../models/history_model.dart';
 
 abstract class HistoryRemoteDataSource {
   Future<void> recordHistory(String songId);
-  Future<List<HistoryModel>> getHistory({int page = 0, int size = 20});
+  Future<List<HistoryModel>> getHistory({int page = 0, int size = 10});
+  Future<PaginatedResult<HistoryModel>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  });
   Future<void> clearHistory();
   Future<void> deleteHistoryItem(String historyId);
 }
@@ -36,38 +41,33 @@ class HistoryRemoteDataSourceImpl implements HistoryRemoteDataSource {
   /// GET /api/v1/history?page={page}&size={size}
   /// Response: `ApiResponse<Page<PlayHistoryResponse>>` with 200 OK
   @override
-  Future<List<HistoryModel>> getHistory({int page = 0, int size = 20}) async {
+  Future<List<HistoryModel>> getHistory({int page = 0, int size = 10}) async {
+    final result = await getHistoryPage(page: page, size: size);
+    return result.items;
+  }
+
+  @override
+  Future<PaginatedResult<HistoryModel>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  }) async {
     try {
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
       final response = await dio.get(
         '/api/v1/history',
         queryParameters: {
-          'page': page,
-          'size': size,
+          'page': resolvedPage,
+          'size': resolvedSize,
         },
       );
 
-      final dynamic data = response.data;
-      List<dynamic> items = [];
-
-      if (data is Map<String, dynamic>) {
-        final result = data['result'] ?? data['data'];
-        if (result is Map<String, dynamic> &&
-            result.containsKey('content') &&
-            result['content'] is List) {
-          // Spring Data Page<PlayHistoryResponse>
-          items = result['content'] as List<dynamic>;
-        } else if (result is List) {
-          items = result;
-        } else if (data.containsKey('content') && data['content'] is List) {
-          items = data['content'] as List<dynamic>;
-        }
-      } else if (data is List) {
-        items = data;
-      }
-
-      return items
-          .map((item) => HistoryModel.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        HistoryModel.fromJson,
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tải lịch sử phát nhạc');
     }

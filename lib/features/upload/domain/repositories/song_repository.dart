@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import '../../../../core/models/paginated_result.dart';
 import '../entities/song_entity.dart';
 
 abstract class SongRepository {
@@ -27,5 +28,10 @@ abstract class SongRepository {
   Future<void> deleteSong(String songId);
 
   Future<List<SongEntity>> getMySongs();
+
+  Future<PaginatedResult<SongEntity>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  });
 }
 

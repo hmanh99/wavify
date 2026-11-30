@@ -7,8 +7,8 @@ import '../../../../core/l10n/app_l10n.dart';
 import '../../../../core/services/playback_bridge.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/music_artwork.dart';
 import '../../domain/entities/song_entity.dart';
@@ -17,15 +17,25 @@ import '../bloc/upload_event.dart';
 import 'edit_song_dialog.dart';
 
 class MySongsListView extends StatefulWidget {
-  static const int songsPerPage = 20;
+  static const int songsPerPage = 10;
 
   final List<SongEntity> songs;
   final bool isLoading;
+  final int currentPage;
+  final int pageSize;
+  final int? totalPages;
+  final int? totalElements;
+  final ValueChanged<int>? onPageChanged;
 
   const MySongsListView({
     super.key,
     required this.songs,
     this.isLoading = false,
+    this.currentPage = 0,
+    this.pageSize = songsPerPage,
+    this.totalPages,
+    this.totalElements,
+    this.onPageChanged,
   });
 
   @override
@@ -132,20 +142,53 @@ class _MySongsListViewState extends State<MySongsListView> {
       );
     }
 
-    final totalPages = _totalPagesFor(widget.songs.length);
-    final currentPage = _currentPage.clamp(1, totalPages);
-    final startIndex = (currentPage - 1) * MySongsListView.songsPerPage;
-    final endIndex = (startIndex + MySongsListView.songsPerPage).clamp(
-      0,
-      widget.songs.length,
-    );
-    final pagedSongs = widget.songs.sublist(startIndex, endIndex);
+    final bool isServerPaginated = widget.onPageChanged != null;
+    final int totalPages;
+    final int currentPageOneBased;
+    final int startItem;
+    final int endItem;
+    final int totalItems;
+    final List<SongEntity> pagedSongs;
+
+    if (isServerPaginated) {
+      totalPages = (widget.totalPages ?? 1).clamp(1, 1 << 30);
+      currentPageOneBased = (widget.currentPage + 1).clamp(1, totalPages);
+      final effectiveSize = widget.pageSize > 0
+          ? widget.pageSize
+          : MySongsListView.songsPerPage;
+      pagedSongs = widget.songs;
+      totalItems = widget.totalElements ?? widget.songs.length;
+      startItem = pagedSongs.isEmpty
+          ? 0
+          : ((currentPageOneBased - 1) * effectiveSize) + 1;
+      endItem = pagedSongs.isEmpty
+          ? 0
+          : ((currentPageOneBased - 1) * effectiveSize) + pagedSongs.length;
+    } else {
+      totalPages = _totalPagesFor(widget.songs.length);
+      currentPageOneBased = _currentPage.clamp(1, totalPages);
+      final startIndex =
+          (currentPageOneBased - 1) * MySongsListView.songsPerPage;
+      final endIndex = (startIndex + MySongsListView.songsPerPage).clamp(
+        0,
+        widget.songs.length,
+      );
+      pagedSongs = widget.songs.sublist(startIndex, endIndex);
+      totalItems = widget.songs.length;
+      startItem = pagedSongs.isEmpty ? 0 : startIndex + 1;
+      endItem = endIndex;
+    }
 
     return RefreshIndicator(
       color: colorScheme.primary,
       backgroundColor: appColors.cardSurface,
       onRefresh: () async {
-        context.read<UploadBloc>().add(const LoadMySongsRequested());
+        context.read<UploadBloc>().add(
+          LoadMySongsRequested(
+            page: isServerPaginated ? widget.currentPage : 0,
+            size: widget.pageSize,
+          ),
+        );
       },
       child: SingleChildScrollView(
         controller: _scrollController,
@@ -181,13 +224,26 @@ class _MySongsListViewState extends State<MySongsListView> {
             ),
             if (totalPages > 1) ...[
               const SizedBox(height: AppSpacing.md),
-              _PaginationBar(
-                currentPage: currentPage,
+              AppPaginationBar(
+                currentPage: currentPageOneBased,
                 totalPages: totalPages,
-                startItem: startIndex + 1,
-                endItem: endIndex,
-                totalItems: widget.songs.length,
-                onPageChanged: (page) => _goToPage(page, totalPages),
+                startItem: startItem,
+                endItem: endItem,
+                totalItems: totalItems,
+                onPageChanged: (page) {
+                  if (isServerPaginated) {
+                    widget.onPageChanged!(page - 1);
+                    if (_scrollController.hasClients) {
+                      _scrollController.animateTo(
+                        0,
+                        duration: AppDurations.normal,
+                        curve: Curves.easeOut,
+                      );
+                    }
+                  } else {
+                    _goToPage(page, totalPages);
+                  }
+                },
               ),
             ],
           ],
@@ -351,174 +407,6 @@ class _SongRowTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PaginationBar extends StatelessWidget {
-  final int currentPage;
-  final int totalPages;
-  final int startItem;
-  final int endItem;
-  final int totalItems;
-  final ValueChanged<int> onPageChanged;
-
-  const _PaginationBar({
-    required this.currentPage,
-    required this.totalPages,
-    required this.startItem,
-    required this.endItem,
-    required this.totalItems,
-    required this.onPageChanged,
-  });
-
-  List<int?> _visiblePages() {
-    if (totalPages <= 5) {
-      return List<int?>.generate(totalPages, (i) => i + 1);
-    }
-
-    final pages = <int>{
-      1,
-      totalPages,
-      (currentPage - 1).clamp(1, totalPages),
-      currentPage,
-      (currentPage + 1).clamp(1, totalPages),
-    }.toList()
-      ..sort();
-
-    final result = <int?>[];
-    for (var i = 0; i < pages.length; i++) {
-      if (i > 0) {
-        final prev = pages[i - 1];
-        final curr = pages[i];
-        if (curr - prev == 2) {
-          result.add(prev + 1);
-        } else if (curr - prev > 2) {
-          result.add(null);
-        }
-      }
-      result.add(pages[i]);
-    }
-    return result;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = context.appColors;
-    final colorScheme = context.colorScheme;
-    final textTheme = context.textTheme;
-    final visiblePages = _visiblePages();
-
-    return AppCard(
-      showBorder: true,
-      borderRadius: AppRadius.lg,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.sm,
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: context.l10n.previousPage,
-                icon: const Icon(Icons.chevron_left_rounded, size: 22),
-                onPressed: currentPage > 1
-                    ? () => onPageChanged(currentPage - 1)
-                    : null,
-              ),
-              Expanded(
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  children: visiblePages.map((page) {
-                    if (page == null) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xs,
-                        ),
-                        child: Text(
-                          '...',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: appColors.textMuted,
-                          ),
-                        ),
-                      );
-                    }
-
-                    final isSelected = page == currentPage;
-                    return Semantics(
-                      button: true,
-                      selected: isSelected,
-                      label: '$page',
-                      child: Material(
-                        color: isSelected
-                            ? colorScheme.primary
-                            : appColors.inputFill,
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          onTap: isSelected ? null : () => onPageChanged(page),
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm,
-                            ),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                              border: Border.all(
-                                color: isSelected
-                                    ? colorScheme.primary
-                                    : appColors.subtleBorder,
-                              ),
-                            ),
-                            child: Text(
-                              '$page',
-                              style: textTheme.labelLarge?.copyWith(
-                                color: isSelected
-                                    ? colorScheme.onPrimary
-                                    : colorScheme.onSurface,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              IconButton(
-                tooltip: context.l10n.nextPage,
-                icon: const Icon(Icons.chevron_right_rounded, size: 22),
-                onPressed: currentPage < totalPages
-                    ? () => onPageChanged(currentPage + 1)
-                    : null,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            context.l10n.showingSongsRange(startItem, endItem, totalItems),
-            textAlign: TextAlign.center,
-            style: textTheme.bodySmall?.copyWith(
-              color: appColors.textMuted,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
       ),
     );
   }

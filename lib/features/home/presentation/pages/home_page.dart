@@ -343,16 +343,25 @@ class _HomeViewState extends State<_HomeView> {
     List<SongEntity> filteredSongs = [];
     List<SongEntity> recommendedSongs = [];
     bool isSearching = false;
+    int currentPage = 0;
+    int pageSize = 10;
+    int totalPages = 1;
+    int totalElements = 0;
 
     if (state is HomeLoaded) {
       allSongs = state.allSongs;
       filteredSongs = state.filteredSongs;
       recommendedSongs = state.recommendedSongs;
       isSearching = state.isSearching;
+      currentPage = state.currentPage;
+      pageSize = state.pageSize;
+      totalPages = state.totalPages;
+      totalElements = state.totalElements;
     } else if (state is HomeFailure && state.cachedSongs != null) {
       allSongs = state.cachedSongs!;
       filteredSongs = state.cachedSongs!;
       recommendedSongs = state.cachedSongs!;
+      totalElements = state.cachedSongs!.length;
     }
 
     final favBloc = _watchFavoriteBloc(context);
@@ -410,6 +419,13 @@ class _HomeViewState extends State<_HomeView> {
             favoriteSongIds: favoriteSongIds,
           ),
           onAddToPlaylist: onAdd,
+          currentPage: currentPage,
+          pageSize: pageSize,
+          totalPages: totalPages,
+          totalElements: totalElements,
+          onPageChanged: (page) => context.read<HomeBloc>().add(
+            HomeLoadSongsRequested(page: page, size: pageSize),
+          ),
         ),
       ],
     );

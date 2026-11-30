@@ -8,7 +8,7 @@ import 'home_event.dart';
 import 'home_state.dart';
 
 class HomeBloc extends Bloc<HomeEvent, HomeState> {
-  static const int maxRecommendations = 10;
+  static const int maxRecommendations = 20;
 
   final GetAllSongsUseCase getAllSongsUseCase;
   final math.Random _random;
@@ -34,7 +34,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
 
     try {
-      final songs = await getAllSongsUseCase();
+      final result = await getAllSongsUseCase.getPage(
+        page: event.page,
+        size: event.size,
+      );
+      final songs = result.items;
       final currentQuery = state is HomeLoaded
           ? (state as HomeLoaded).searchQuery
           : '';
@@ -45,6 +49,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           filteredSongs: filtered,
           recommendedSongs: _buildRecommendations(songs),
           searchQuery: currentQuery,
+          currentPage: result.page,
+          pageSize: result.size,
+          totalPages: result.totalPages,
+          totalElements: result.totalElements,
         ),
       );
     } catch (e) {
@@ -57,10 +65,15 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     Emitter<HomeState> emit,
   ) async {
     try {
-      final songs = await getAllSongsUseCase();
-      final currentQuery = state is HomeLoaded
-          ? (state as HomeLoaded).searchQuery
-          : '';
+      final currentLoaded = state is HomeLoaded ? (state as HomeLoaded) : null;
+      final targetPage = event.page ?? currentLoaded?.currentPage ?? 0;
+      final targetSize = event.size ?? currentLoaded?.pageSize ?? 10;
+      final result = await getAllSongsUseCase.getPage(
+        page: targetPage,
+        size: targetSize,
+      );
+      final songs = result.items;
+      final currentQuery = currentLoaded?.searchQuery ?? '';
       final filtered = _filterSongs(songs, currentQuery);
       emit(
         HomeLoaded(
@@ -68,6 +81,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           filteredSongs: filtered,
           recommendedSongs: _buildRecommendations(songs),
           searchQuery: currentQuery,
+          currentPage: result.page,
+          pageSize: result.size,
+          totalPages: result.totalPages,
+          totalElements: result.totalElements,
         ),
       );
     } catch (e) {
@@ -95,6 +112,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           filteredSongs: filtered,
           recommendedSongs: loaded.recommendedSongs,
           searchQuery: event.query,
+          currentPage: loaded.currentPage,
+          pageSize: loaded.pageSize,
+          totalPages: loaded.totalPages,
+          totalElements: loaded.totalElements,
         ),
       );
     }
@@ -115,6 +136,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
             previous: loaded.recommendedSongs,
           ),
           searchQuery: loaded.searchQuery,
+          currentPage: loaded.currentPage,
+          pageSize: loaded.pageSize,
+          totalPages: loaded.totalPages,
+          totalElements: loaded.totalElements,
         ),
       );
     }

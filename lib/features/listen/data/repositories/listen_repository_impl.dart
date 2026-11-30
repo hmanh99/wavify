@@ -1,13 +1,17 @@
 import '../../../../core/services/playback_bridge.dart';
+import '../../domain/entities/saved_playback_state.dart';
 import '../../domain/repositories/listen_repository.dart';
 import '../datasources/audio_player_service.dart';
+import '../datasources/listen_local_data_source.dart';
 
 class ListenRepositoryImpl implements ListenRepository {
   final AudioPlayerService audioPlayerService;
+  final ListenLocalDataSource? localDataSource;
   final TrackListenCallback? onRecordHistory;
 
   ListenRepositoryImpl({
     required this.audioPlayerService,
+    this.localDataSource,
     this.onRecordHistory,
   });
 
@@ -56,6 +60,26 @@ class ListenRepositoryImpl implements ListenRepository {
   Future<void> recordListenHistory(String songId) async {
     if (onRecordHistory != null) {
       await onRecordHistory!(songId);
+    }
+  }
+
+  @override
+  Future<void> savePlaybackState(SavedPlaybackState state) async {
+    if (localDataSource != null) {
+      await localDataSource!.savePlaybackState(state);
+    }
+  }
+
+  @override
+  Future<SavedPlaybackState?> loadPlaybackState() async {
+    if (localDataSource == null) return null;
+    return localDataSource!.loadPlaybackState();
+  }
+
+  @override
+  Future<void> clearPlaybackState() async {
+    if (localDataSource != null) {
+      await localDataSource!.clearPlaybackState();
     }
   }
 

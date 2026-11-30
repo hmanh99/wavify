@@ -6,6 +6,7 @@ import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/music_artwork.dart';
 import '../../domain/entities/song_entity.dart';
@@ -18,6 +19,11 @@ class RecommendSongsSection extends StatelessWidget {
   final VoidCallback? onShuffle;
   final Set<String> favoriteSongIds;
   final bool isSearching;
+  final int currentPage;
+  final int pageSize;
+  final int totalPages;
+  final int? totalElements;
+  final ValueChanged<int>? onPageChanged;
 
   const RecommendSongsSection({
     super.key,
@@ -28,6 +34,11 @@ class RecommendSongsSection extends StatelessWidget {
     this.onShuffle,
     this.favoriteSongIds = const {},
     this.isSearching = false,
+    this.currentPage = 0,
+    this.pageSize = 10,
+    this.totalPages = 1,
+    this.totalElements,
+    this.onPageChanged,
   });
 
   @override
@@ -35,7 +46,21 @@ class RecommendSongsSection extends StatelessWidget {
     final textTheme = context.textTheme;
     final appColors = context.appColors;
     final showInlineDuration = MediaQuery.sizeOf(context).width >= 380;
-    final visibleSongs = isSearching ? songs : songs.take(5).toList();
+    final showPagination =
+        !isSearching && totalPages > 1 && onPageChanged != null;
+    final visibleSongs = (isSearching || showPagination)
+        ? songs
+        : songs.take(5).toList();
+    final safeTotalPages = totalPages > 0 ? totalPages : 1;
+    final currentPageOneBased = (currentPage + 1).clamp(1, safeTotalPages);
+    final effectiveSize = pageSize > 0 ? pageSize : 10;
+    final startItem = visibleSongs.isEmpty
+        ? 0
+        : ((currentPageOneBased - 1) * effectiveSize) + 1;
+    final endItem = visibleSongs.isEmpty
+        ? 0
+        : ((currentPageOneBased - 1) * effectiveSize) + visibleSongs.length;
+    final totalItems = totalElements ?? visibleSongs.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,6 +232,17 @@ class RecommendSongsSection extends StatelessWidget {
               },
             ),
           ),
+        if (showPagination) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppPaginationBar(
+            currentPage: currentPageOneBased,
+            totalPages: safeTotalPages,
+            startItem: startItem,
+            endItem: endItem,
+            totalItems: totalItems,
+            onPageChanged: (page) => onPageChanged!(page - 1),
+          ),
+        ],
       ],
     );
   }

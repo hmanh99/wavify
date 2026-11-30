@@ -12,6 +12,7 @@ class PlayerState extends Equatable {
   final bool isPlaying;
   final bool isShuffle;
   final bool isRepeat;
+  final bool isRestoring;
   final Set<String> favouriteSongIds;
 
   const PlayerState({
@@ -23,6 +24,7 @@ class PlayerState extends Equatable {
     this.isPlaying = false,
     this.isShuffle = false,
     this.isRepeat = false,
+    this.isRestoring = false,
     this.favouriteSongIds = const {},
   });
 
@@ -48,6 +50,7 @@ class PlayerState extends Equatable {
     bool? isPlaying,
     bool? isShuffle,
     bool? isRepeat,
+    bool? isRestoring,
     Set<String>? favouriteSongIds,
   }) {
     return PlayerState(
@@ -59,6 +62,7 @@ class PlayerState extends Equatable {
       isPlaying: isPlaying ?? this.isPlaying,
       isShuffle: isShuffle ?? this.isShuffle,
       isRepeat: isRepeat ?? this.isRepeat,
+      isRestoring: isRestoring ?? this.isRestoring,
       favouriteSongIds: favouriteSongIds ?? this.favouriteSongIds,
     );
   }
@@ -73,6 +77,7 @@ class PlayerState extends Equatable {
         isPlaying,
         isShuffle,
         isRepeat,
+        isRestoring,
         favouriteSongIds,
       ];
 }

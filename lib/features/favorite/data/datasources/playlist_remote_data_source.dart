@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../../core/models/paginated_result.dart';
 import '../models/create_playlist_request_model.dart';
 import '../models/playlist_model.dart';
 import '../models/song_response_model.dart';
@@ -8,15 +9,37 @@ import '../models/update_playlist_request_model.dart';
 abstract class PlaylistRemoteDataSource {
   Future<List<PlaylistModel>> getMyPlaylists();
 
+  Future<PaginatedResult<PlaylistModel>> getMyPlaylistsPage({
+    int page = 0,
+    int size = 10,
+  });
+
   Future<List<PlaylistModel>> searchPublicPlaylists({
     String? keyword,
     int page = 0,
-    int size = 20,
+    int size = 10,
+  });
+
+  Future<PaginatedResult<PlaylistModel>> searchPublicPlaylistsPage({
+    String? keyword,
+    int page = 0,
+    int size = 10,
   });
 
   Future<PlaylistModel> getPlaylistById(String playlistId);
 
+  Future<PaginatedResult<SongResponseModel>> getPlaylistSongsPage(
+    String playlistId, {
+    int page = 0,
+    int size = 10,
+  });
+
   Future<List<SongResponseModel>> getAllSongs({int page = 0, int size = 50});
+
+  Future<PaginatedResult<SongResponseModel>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  });
 
   Future<PlaylistModel> createPlaylist(CreatePlaylistRequestModel request);
 
@@ -40,30 +63,28 @@ class PlaylistRemoteDataSourceImpl implements PlaylistRemoteDataSource {
 
   @override
   Future<List<SongResponseModel>> getAllSongs({int page = 0, int size = 50}) async {
+    final result = await getSongsPage(page: page, size: size);
+    return result.items;
+  }
+
+  @override
+  Future<PaginatedResult<SongResponseModel>> getSongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
     try {
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
       final response = await dio.get(
         '/api/v1/songs',
-        queryParameters: {'page': page, 'size': size},
+        queryParameters: {'page': resolvedPage, 'size': resolvedSize},
       );
-      final dynamic data = response.data;
-      List<dynamic> items = [];
-      if (data is Map<String, dynamic>) {
-        final result = data['result'] ?? data['data'];
-        if (result is Map<String, dynamic>) {
-          if (result.containsKey('content') && result['content'] is List) {
-            items = result['content'] as List<dynamic>;
-          }
-        } else if (result is List) {
-          items = result;
-        } else if (data.containsKey('content') && data['content'] is List) {
-          items = data['content'] as List<dynamic>;
-        }
-      } else if (data is List) {
-        items = data;
-      }
-      return items
-          .map((item) => SongResponseModel.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        SongResponseModel.fromJson,
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tải danh sách bài hát');
     }
@@ -71,38 +92,42 @@ class PlaylistRemoteDataSourceImpl implements PlaylistRemoteDataSource {
 
   @override
   Future<List<PlaylistModel>> getMyPlaylists() async {
+    final result = await getMyPlaylistsPage(page: 0, size: 50);
+    return result.items;
+  }
+
+  @override
+  Future<PaginatedResult<PlaylistModel>> getMyPlaylistsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
     try {
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
       Response<dynamic> response;
       try {
-        response = await dio.get('/api/v1/playlists/my-playlists');
+        response = await dio.get(
+          '/api/v1/playlists/my-playlists',
+          queryParameters: {'page': resolvedPage, 'size': resolvedSize},
+        );
       } on DioException catch (e) {
         // Fallback to /api/v1/playlists if /my-playlists endpoint doesn't exist (404)
         if (e.response?.statusCode == 404) {
-          response = await dio.get('/api/v1/playlists');
+          response = await dio.get(
+            '/api/v1/playlists',
+            queryParameters: {'page': resolvedPage, 'size': resolvedSize},
+          );
         } else {
           rethrow;
         }
       }
 
-      final dynamic data = response.data;
-      List<dynamic> items = [];
-
-      if (data is Map<String, dynamic>) {
-        final result = data['result'] ?? data['data'];
-        if (result is Map<String, dynamic> && result.containsKey('content') && result['content'] is List) {
-          items = result['content'] as List<dynamic>;
-        } else if (result is List) {
-          items = result;
-        } else if (data.containsKey('content') && data['content'] is List) {
-          items = data['content'] as List<dynamic>;
-        }
-      } else if (data is List) {
-        items = data;
-      }
-
-      return items
-          .map((item) => PlaylistModel.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        PlaylistModel.fromJson,
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tải danh sách playlist');
     }
@@ -112,40 +137,41 @@ class PlaylistRemoteDataSourceImpl implements PlaylistRemoteDataSource {
   Future<List<PlaylistModel>> searchPublicPlaylists({
     String? keyword,
     int page = 0,
-    int size = 20,
+    int size = 10,
+  }) async {
+    final result = await searchPublicPlaylistsPage(
+      keyword: keyword,
+      page: page,
+      size: size,
+    );
+    return result.items;
+  }
+
+  @override
+  Future<PaginatedResult<PlaylistModel>> searchPublicPlaylistsPage({
+    String? keyword,
+    int page = 0,
+    int size = 10,
   }) async {
     try {
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
       final response = await dio.get(
         '/api/v1/playlists/search',
         queryParameters: {
           if (keyword != null && keyword.trim().isNotEmpty)
             'keyword': keyword.trim(),
-          'page': page,
-          'size': size.clamp(1, 50),
+          'page': resolvedPage,
+          'size': resolvedSize,
         },
       );
 
-      final dynamic data = response.data;
-      List<dynamic> items = [];
-
-      if (data is Map<String, dynamic>) {
-        final result = data['result'] ?? data['data'];
-        if (result is Map<String, dynamic> &&
-            result.containsKey('content') &&
-            result['content'] is List) {
-          items = result['content'] as List<dynamic>;
-        } else if (result is List) {
-          items = result;
-        } else if (data.containsKey('content') && data['content'] is List) {
-          items = data['content'] as List<dynamic>;
-        }
-      } else if (data is List) {
-        items = data;
-      }
-
-      return items
-          .map((item) => PlaylistModel.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        PlaylistModel.fromJson,
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tìm kiếm playlist công khai');
     }
@@ -158,6 +184,42 @@ class PlaylistRemoteDataSourceImpl implements PlaylistRemoteDataSource {
       return _parsePlaylistResponse(response.data);
     } on DioException catch (e) {
       throw _handleDioError(e, 'Không thể tải chi tiết playlist');
+    }
+  }
+
+  @override
+  Future<PaginatedResult<SongResponseModel>> getPlaylistSongsPage(
+    String playlistId, {
+    int page = 0,
+    int size = 10,
+  }) async {
+    try {
+      final resolvedPage = page < 0 ? 0 : page;
+      final resolvedSize = size.clamp(1, 50);
+      final response = await dio.get(
+        '/api/v1/playlists/$playlistId/songs',
+        queryParameters: {'page': resolvedPage, 'size': resolvedSize},
+      );
+
+      return PaginatedResult.fromSpringPage(
+        response.data,
+        (item) {
+          final rawSong = item['song'];
+          if (rawSong is Map<String, dynamic>) {
+            return SongResponseModel.fromJson(rawSong);
+          }
+          if (rawSong is Map) {
+            return SongResponseModel.fromJson(
+              Map<String, dynamic>.from(rawSong),
+            );
+          }
+          return SongResponseModel.fromJson(item);
+        },
+        fallbackPage: resolvedPage,
+        fallbackSize: resolvedSize,
+      );
+    } on DioException catch (e) {
+      throw _handleDioError(e, 'Không thể tải danh sách bài hát trong playlist');
     }
   }
 

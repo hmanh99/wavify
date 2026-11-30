@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../../../core/models/paginated_result.dart';
 import '../../domain/entities/song_entity.dart';
 import '../../domain/repositories/song_repository.dart';
 import '../datasources/song_remote_data_source.dart';
@@ -70,6 +71,18 @@ class SongRepositoryImpl implements SongRepository {
   @override
   Future<List<SongEntity>> getMySongs() {
     return remoteDataSource.getMySongs();
+  }
+
+  @override
+  Future<PaginatedResult<SongEntity>> getMySongsPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    final result = await remoteDataSource.getMySongsPage(
+      page: page,
+      size: size,
+    );
+    return result.map((song) => song);
   }
 }
 

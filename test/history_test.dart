@@ -1,7 +1,11 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wavify/core/di/service_locator.dart';
+import 'package:wavify/core/models/paginated_result.dart';
 import 'package:wavify/core/services/playback_bridge.dart';
 import 'package:wavify/core/theme/app_theme.dart';
 import 'package:wavify/features/listen/presentation/bloc/player_bloc.dart';
@@ -35,9 +39,34 @@ class MockHistoryRemoteDataSource implements HistoryRemoteDataSource {
   }
 
   @override
-  Future<List<HistoryModel>> getHistory({int page = 0, int size = 20}) async {
+  Future<List<HistoryModel>> getHistory({int page = 0, int size = 10}) async {
     if (shouldThrow) throw Exception('Network error');
-    return mockList;
+    return (await getHistoryPage(page: page, size: size)).items;
+  }
+
+  @override
+  Future<PaginatedResult<HistoryModel>> getHistoryPage({
+    int page = 0,
+    int size = 10,
+  }) async {
+    if (shouldThrow) throw Exception('Network error');
+    final totalElements = mockList.length;
+    final totalPages = totalElements == 0 ? 1 : (totalElements / size).ceil();
+    final safePage = page.clamp(0, totalPages - 1);
+    final start = safePage * size;
+    final end = (start + size).clamp(0, totalElements);
+    final items = start < totalElements
+        ? mockList.sublist(start, end)
+        : <HistoryModel>[];
+    return PaginatedResult<HistoryModel>(
+      items: items,
+      page: safePage,
+      size: size,
+      totalElements: totalElements,
+      totalPages: totalPages,
+      isFirst: safePage == 0,
+      isLast: safePage >= totalPages - 1,
+    );
   }
 
   @override
@@ -52,6 +81,22 @@ class MockHistoryRemoteDataSource implements HistoryRemoteDataSource {
     deletedHistoryIds.add(historyId);
     mockList.removeWhere((h) => h.id == historyId);
   }
+}
+
+class _MockHistoryHttpAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+  _MockHistoryHttpAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class FakeHistoryLocalDataSource implements HistoryLocalDataSource {
@@ -578,6 +623,119 @@ void main() {
 
       expect(playerBloc.state.currentSong?.title, 'Midnight City');
       expect(fakePlayerService.playCallCount, 1);
+    });
+
+    test('HistoryRemoteDataSourceImpl.getHistoryPage parses Spring Page<PlayHistoryResponse>', () async {
+      final dio = Dio();
+      String? capturedPath;
+      Map<String, dynamic>? capturedQuery;
+      dio.httpClientAdapter = _MockHistoryHttpAdapter((options) async {
+        capturedPath = options.path;
+        capturedQuery = options.queryParameters;
+        return ResponseBody.fromString(
+          jsonEncode({
+            'code': 200,
+            'message': 'Get play history successful',
+            'result': {
+              'content': [
+                {
+                  'id': 'hist-11',
+                  'playedAt': '2026-11-28T10:00:00Z',
+                  'song': {
+                    'id': 's-11',
+                    'title': 'History Song 11',
+                    'artist': 'Artist 11',
+                    'durationSec': 200,
+                    'fileUrl': 'https://example.com/11.mp3',
+                  },
+                },
+              ],
+              'number': 1,
+              'size': 10,
+              'totalElements': 11,
+              'totalPages': 2,
+              'first': false,
+              'last': true,
+            },
+          }),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      });
+
+      final ds = HistoryRemoteDataSourceImpl(dio: dio);
+      final result = await ds.getHistoryPage(page: 1);
+
+      expect(capturedPath, '/api/v1/history');
+      expect(capturedQuery?['page'], 1);
+      expect(capturedQuery?['size'], 10);
+      expect(result.page, 1);
+      expect(result.size, 10);
+      expect(result.totalElements, 11);
+      expect(result.totalPages, 2);
+      expect(result.items.length, 1);
+      expect(result.items.first.song.title, 'History Song 11');
+    });
+
+    testWidgets('HistoryPage shows AppPaginationBar and switches page', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      mockRemote.mockList = List.generate(
+        15,
+        (i) => HistoryModel(
+          id: 'hist-${i + 1}',
+          song: HistorySongModel(
+            id: 'song-${i + 1}',
+            title: 'History Track ${i + 1}',
+            artist: 'Artist ${i + 1}',
+            duration: const Duration(seconds: 180),
+            fileUrl: 'https://example.com/${i + 1}.mp3',
+          ),
+          playedAt: DateTime.now().subtract(Duration(minutes: i + 1)),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<HistoryBloc>.value(value: historyBloc),
+            BlocProvider<PlayerBloc>.value(value: playerBloc),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const HistoryPage(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('History Track 1'), findsOneWidget);
+      expect(find.text('History Track 10'), findsOneWidget);
+      expect(find.text('History Track 11'), findsNothing);
+      expect(find.text('1-10 / 15 bài hát'), findsOneWidget);
+
+      final nextBtn = find.byTooltip('Trang sau');
+      await tester.ensureVisible(nextBtn);
+      await tester.tap(nextBtn);
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('History Track 1'), findsNothing);
+      expect(find.text('History Track 11'), findsOneWidget);
+      expect(find.text('History Track 15'), findsOneWidget);
+      expect(find.text('11-15 / 15 bài hát'), findsOneWidget);
     });
   });
 }

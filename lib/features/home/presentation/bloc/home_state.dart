@@ -21,13 +21,29 @@ class HomeLoaded extends HomeState {
   final List<SongEntity> filteredSongs;
   final List<SongEntity> recommendedSongs;
   final String searchQuery;
+  final int currentPage;
+  final int pageSize;
+  final int? _totalPages;
+  final int? _totalElements;
 
   const HomeLoaded({
     required this.allSongs,
     required this.filteredSongs,
     List<SongEntity>? recommendedSongs,
     this.searchQuery = '',
-  }) : recommendedSongs = recommendedSongs ?? allSongs;
+    this.currentPage = 0,
+    this.pageSize = 10,
+    int? totalPages,
+    int? totalElements,
+  }) : recommendedSongs = recommendedSongs ?? allSongs,
+       _totalPages = totalPages,
+       _totalElements = totalElements;
+
+  int get totalElements => _totalElements ?? allSongs.length;
+
+  int get totalPages =>
+      _totalPages ??
+      (allSongs.isEmpty ? 1 : ((allSongs.length + pageSize - 1) ~/ pageSize));
 
   bool get isSearching => searchQuery.trim().isNotEmpty;
 
@@ -37,6 +53,10 @@ class HomeLoaded extends HomeState {
     filteredSongs,
     recommendedSongs,
     searchQuery,
+    currentPage,
+    pageSize,
+    totalPages,
+    totalElements,
   ];
 }
 

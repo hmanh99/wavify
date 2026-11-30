@@ -34,8 +34,19 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
     }
 
     try {
-      final list = await getHistoryUseCase();
-      emit(HistoryLoaded(list));
+      final result = await getHistoryUseCase.getPage(
+        page: event.page,
+        size: event.size,
+      );
+      emit(
+        HistoryLoaded(
+          result.items,
+          currentPage: result.page,
+          pageSize: result.size,
+          totalPages: result.totalPages,
+          totalElements: result.totalElements,
+        ),
+      );
     } catch (e) {
       if (!(event.isRefresh && state is HistoryLoaded)) {
         emit(HistoryFailure(e.toString().replaceAll('Exception: ', '')));
@@ -80,13 +91,48 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
     Emitter<HistoryState> emit,
   ) async {
     if (state is! HistoryLoaded) return;
-    final currentList = (state as HistoryLoaded).history;
-    final updatedList = currentList.where((h) => h.id != event.historyId).toList();
-    emit(HistoryLoaded(updatedList));
+    final current = state as HistoryLoaded;
+    final currentList = current.history;
+    final updatedList = currentList
+        .where((h) => h.id != event.historyId)
+        .toList();
+    final nextTotal = (current.totalElements - 1).clamp(0, 1 << 30);
+    final nextTotalPages = nextTotal == 0
+        ? 1
+        : (nextTotal / current.pageSize).ceil();
+
+    emit(
+      HistoryLoaded(
+        updatedList,
+        currentPage: current.currentPage,
+        pageSize: current.pageSize,
+        totalPages: nextTotalPages,
+        totalElements: nextTotal,
+      ),
+    );
 
     try {
       if (deleteHistoryItemUseCase != null) {
         await deleteHistoryItemUseCase!(event.historyId);
+      }
+      if (current.totalPages > 1 ||
+          (updatedList.isEmpty && current.currentPage > 0)) {
+        final targetPage = (updatedList.isEmpty && current.currentPage > 0)
+            ? current.currentPage - 1
+            : current.currentPage;
+        final result = await getHistoryUseCase.getPage(
+          page: targetPage,
+          size: current.pageSize,
+        );
+        emit(
+          HistoryLoaded(
+            result.items,
+            currentPage: result.page,
+            pageSize: result.size,
+            totalPages: result.totalPages,
+            totalElements: result.totalElements,
+          ),
+        );
       }
     } catch (_) {}
   }

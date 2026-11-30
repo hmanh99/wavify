@@ -8,6 +8,7 @@ import '../../domain/usecases/create_playlist_usecase.dart';
 import '../../domain/usecases/delete_playlist_usecase.dart';
 import '../../domain/usecases/get_my_playlists_usecase.dart';
 import '../../domain/usecases/get_playlist_detail_usecase.dart';
+import '../../domain/usecases/get_playlist_songs_usecase.dart';
 import '../../domain/usecases/remove_song_from_playlist_usecase.dart';
 import '../../domain/usecases/reorder_playlist_songs_usecase.dart';
 import '../../domain/usecases/update_playlist_usecase.dart';
@@ -17,6 +18,7 @@ import 'playlist_state.dart';
 class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
   final GetMyPlaylistsUseCase getMyPlaylistsUseCase;
   final GetPlaylistDetailUseCase getPlaylistDetailUseCase;
+  final GetPlaylistSongsUseCase getPlaylistSongsUseCase;
   final CreatePlaylistUseCase createPlaylistUseCase;
   final UpdatePlaylistUseCase updatePlaylistUseCase;
   final DeletePlaylistUseCase deletePlaylistUseCase;
@@ -29,6 +31,7 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
   PlaylistBloc({
     required this.getMyPlaylistsUseCase,
     required this.getPlaylistDetailUseCase,
+    GetPlaylistSongsUseCase? getPlaylistSongsUseCase,
     required this.createPlaylistUseCase,
     required this.updatePlaylistUseCase,
     required this.deletePlaylistUseCase,
@@ -37,10 +40,14 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
     required this.removeSongFromPlaylistUseCase,
     required this.reorderPlaylistSongsUseCase,
     this.onPlaylistDeleted,
-  }) : super(const PlaylistState()) {
+  }) : getPlaylistSongsUseCase =
+           getPlaylistSongsUseCase ??
+           GetPlaylistSongsUseCase(getMyPlaylistsUseCase.repository),
+       super(const PlaylistState()) {
     on<LoadPlaylistsRequested>(_onLoadPlaylists);
     on<RefreshPlaylistsRequested>(_onRefreshPlaylists);
     on<LoadPlaylistDetailRequested>(_onLoadPlaylistDetail);
+    on<LoadPlaylistSongsPageRequested>(_onLoadPlaylistSongsPage);
     on<CreatePlaylistSubmitted>(_onCreatePlaylist);
     on<UpdatePlaylistSubmitted>(_onUpdatePlaylist);
     on<DeletePlaylistRequested>(_onDeletePlaylist);
@@ -56,10 +63,17 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
   ) async {
     emit(state.copyWith(status: PlaylistStatus.loading));
     try {
-      final list = await getMyPlaylistsUseCase();
+      final result = await getMyPlaylistsUseCase.getPage(
+        page: event.page,
+        size: event.size,
+      );
       emit(state.copyWith(
-        playlists: list,
+        playlists: result.items,
         status: PlaylistStatus.loaded,
+        playlistsPage: result.page,
+        playlistsPageSize: result.size,
+        playlistsTotalPages: result.totalPages,
+        playlistsTotalElements: result.totalElements,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -74,19 +88,45 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
     Emitter<PlaylistState> emit,
   ) async {
     try {
-      final list = await getMyPlaylistsUseCase();
+      final targetPage = event.page ?? state.playlistsPage;
+      final targetSize = event.size ?? state.playlistsPageSize;
+      final result = await getMyPlaylistsUseCase.getPage(
+        page: targetPage,
+        size: targetSize,
+      );
       PlaylistEntity? refreshedDetail = state.selectedPlaylist;
+      int songsPage = state.playlistSongsPage;
+      int songsPageSize = state.playlistSongsPageSize;
+      int songsTotalPages = state.playlistSongsTotalPages;
+      int songsTotalElements = state.playlistSongsTotalElements;
 
       if (refreshedDetail != null) {
         try {
-          refreshedDetail = await getPlaylistDetailUseCase(refreshedDetail.id);
+          final loadedDetail = await _fetchPlaylistDetailWithSongs(
+            refreshedDetail.id,
+            page: state.playlistSongsPage,
+            size: state.playlistSongsPageSize,
+          );
+          refreshedDetail = loadedDetail.playlist;
+          songsPage = loadedDetail.page;
+          songsPageSize = loadedDetail.size;
+          songsTotalPages = loadedDetail.totalPages;
+          songsTotalElements = loadedDetail.totalElements;
         } catch (_) {}
       }
 
       emit(state.copyWith(
-        playlists: list,
+        playlists: result.items,
         selectedPlaylist: refreshedDetail,
         status: PlaylistStatus.loaded,
+        playlistsPage: result.page,
+        playlistsPageSize: result.size,
+        playlistsTotalPages: result.totalPages,
+        playlistsTotalElements: result.totalElements,
+        playlistSongsPage: songsPage,
+        playlistSongsPageSize: songsPageSize,
+        playlistSongsTotalPages: songsTotalPages,
+        playlistSongsTotalElements: songsTotalElements,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -102,13 +142,23 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
   ) async {
     emit(state.copyWith(status: PlaylistStatus.loading));
     try {
-      final detail = await getPlaylistDetailUseCase(event.playlistId);
-      final updatedPlaylists = state.playlists.map((p) => p.id == detail.id ? detail : p).toList();
+      final loaded = await _fetchPlaylistDetailWithSongs(
+        event.playlistId,
+        page: event.page,
+        size: event.size,
+      );
+      final updatedPlaylists = state.playlists
+          .map((p) => p.id == loaded.playlist.id ? loaded.playlist : p)
+          .toList();
 
       emit(state.copyWith(
         playlists: updatedPlaylists,
-        selectedPlaylist: detail,
+        selectedPlaylist: loaded.playlist,
         status: PlaylistStatus.loaded,
+        playlistSongsPage: loaded.page,
+        playlistSongsPageSize: loaded.size,
+        playlistSongsTotalPages: loaded.totalPages,
+        playlistSongsTotalElements: loaded.totalElements,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -116,6 +166,97 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
         errorMessage: _cleanError(e),
       ));
     }
+  }
+
+  Future<void> _onLoadPlaylistSongsPage(
+    LoadPlaylistSongsPageRequested event,
+    Emitter<PlaylistState> emit,
+  ) async {
+    emit(state.copyWith(status: PlaylistStatus.loading));
+    try {
+      final songsPage = await getPlaylistSongsUseCase(
+        event.playlistId,
+        page: event.page,
+        size: event.size,
+      );
+      final basePlaylist =
+          state.selectedPlaylist?.id == event.playlistId
+          ? state.selectedPlaylist!
+          : await getPlaylistDetailUseCase(event.playlistId);
+      final totalCount = songsPage.totalElements > 0
+          ? songsPage.totalElements
+          : basePlaylist.songCount;
+      final updatedPlaylist = basePlaylist.copyWith(
+        songs: songsPage.items,
+        songCount: totalCount,
+      );
+      final updatedPlaylists = state.playlists
+          .map((p) => p.id == updatedPlaylist.id ? updatedPlaylist : p)
+          .toList();
+
+      emit(state.copyWith(
+        playlists: updatedPlaylists,
+        selectedPlaylist: updatedPlaylist,
+        status: PlaylistStatus.loaded,
+        playlistSongsPage: songsPage.page,
+        playlistSongsPageSize: songsPage.size,
+        playlistSongsTotalPages: songsPage.totalPages,
+        playlistSongsTotalElements: songsPage.totalElements,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        status: PlaylistStatus.failure,
+        errorMessage: _cleanError(e),
+      ));
+    }
+  }
+
+  Future<({
+    PlaylistEntity playlist,
+    int page,
+    int size,
+    int totalPages,
+    int totalElements,
+  })> _fetchPlaylistDetailWithSongs(
+    String playlistId, {
+    required int page,
+    required int size,
+  }) async {
+    final detail = await getPlaylistDetailUseCase(playlistId);
+    try {
+      final songsPage = await getPlaylistSongsUseCase(
+        playlistId,
+        page: page,
+        size: size,
+      );
+      if (songsPage.items.isNotEmpty || detail.songs.isEmpty) {
+        final totalCount = songsPage.totalElements > 0
+            ? songsPage.totalElements
+            : detail.songCount;
+        return (
+          playlist: detail.copyWith(
+            songs: songsPage.items,
+            songCount: totalCount,
+          ),
+          page: songsPage.page,
+          size: songsPage.size,
+          totalPages: songsPage.totalPages,
+          totalElements: songsPage.totalElements,
+        );
+      }
+    } catch (_) {}
+
+    final fallbackTotal = detail.songs.length;
+    final fallbackPages = fallbackTotal == 0
+        ? 1
+        : ((fallbackTotal + size - 1) ~/ size);
+    return (
+      playlist: detail,
+      page: 0,
+      size: size,
+      totalPages: fallbackPages,
+      totalElements: detail.songCount > 0 ? detail.songCount : fallbackTotal,
+    );
   }
 
   Future<void> _onCreatePlaylist(
@@ -140,11 +281,19 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
       );
 
       final updatedList = [created, ...state.playlists.where((p) => p.id != created.id)];
+      final nextTotal = (state.playlistsTotalElements > 0
+              ? state.playlistsTotalElements + 1
+              : updatedList.length);
+      final nextTotalPages = nextTotal == 0
+          ? 1
+          : (nextTotal / state.playlistsPageSize).ceil();
       emit(state.copyWith(
         playlists: updatedList,
         selectedPlaylist: created,
         status: PlaylistStatus.success,
         message: 'Tạo playlist thành công!',
+        playlistsTotalElements: nextTotal,
+        playlistsTotalPages: nextTotalPages,
       ));
       emit(state.copyWith(status: PlaylistStatus.loaded));
     } catch (e) {
@@ -205,12 +354,38 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
       final updatedList = state.playlists.where((p) => p.id != event.playlistId).toList();
       final bool clearSelected = state.selectedPlaylist?.id == event.playlistId;
 
-      emit(state.copyWith(
-        playlists: updatedList,
-        clearSelectedPlaylist: clearSelected,
-        status: PlaylistStatus.success,
-        message: 'Đã xóa playlist',
-      ));
+      if (updatedList.isEmpty && state.playlistsPage > 0) {
+        final targetPage = state.playlistsPage - 1;
+        final result = await getMyPlaylistsUseCase.getPage(
+          page: targetPage,
+          size: state.playlistsPageSize,
+        );
+        emit(state.copyWith(
+          playlists: result.items,
+          clearSelectedPlaylist: clearSelected,
+          status: PlaylistStatus.success,
+          message: 'Đã xóa playlist',
+          playlistsPage: result.page,
+          playlistsPageSize: result.size,
+          playlistsTotalPages: result.totalPages,
+          playlistsTotalElements: result.totalElements,
+        ));
+      } else {
+        final nextTotal = state.playlistsTotalElements > 0
+            ? (state.playlistsTotalElements - 1).clamp(0, 1 << 30)
+            : updatedList.length;
+        final nextTotalPages = nextTotal == 0
+            ? 1
+            : (nextTotal / state.playlistsPageSize).ceil();
+        emit(state.copyWith(
+          playlists: updatedList,
+          clearSelectedPlaylist: clearSelected,
+          status: PlaylistStatus.success,
+          message: 'Đã xóa playlist',
+          playlistsTotalElements: nextTotal,
+          playlistsTotalPages: nextTotalPages,
+        ));
+      }
       emit(state.copyWith(status: PlaylistStatus.loaded));
     } catch (e) {
       emit(state.copyWith(
@@ -279,15 +454,57 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
         songIds: targetIds,
       );
 
-      final updatedList = state.playlists.map((p) => p.id == updated.id ? updated : p).toList();
+      final isSelected = state.selectedPlaylist?.id == updated.id;
+      PlaylistEntity resolvedPlaylist = updated;
+      int songsPage = state.playlistSongsPage;
+      int songsPageSize = state.playlistSongsPageSize;
+      int songsTotalPages = state.playlistSongsTotalPages;
+      int songsTotalElements = state.playlistSongsTotalElements;
+
+      if (isSelected) {
+        if (state.playlistSongsTotalPages > 1 ||
+            updated.songCount > state.playlistSongsPageSize) {
+          final pageResult = await getPlaylistSongsUseCase(
+            updated.id,
+            page: state.playlistSongsPage,
+            size: state.playlistSongsPageSize,
+          );
+          final totalCount = pageResult.totalElements > 0
+              ? pageResult.totalElements
+              : updated.songCount;
+          resolvedPlaylist = updated.copyWith(
+            songs: pageResult.items,
+            songCount: totalCount,
+          );
+          songsPage = pageResult.page;
+          songsPageSize = pageResult.size;
+          songsTotalPages = pageResult.totalPages;
+          songsTotalElements = pageResult.totalElements;
+        } else {
+          songsTotalElements = updated.songCount > 0
+              ? updated.songCount
+              : updated.songs.length;
+          songsTotalPages = songsTotalElements == 0
+              ? 1
+              : (songsTotalElements / songsPageSize).ceil();
+        }
+      }
+
+      final updatedList = state.playlists
+          .map((p) => p.id == resolvedPlaylist.id ? resolvedPlaylist : p)
+          .toList();
 
       emit(state.copyWith(
         playlists: updatedList,
-        selectedPlaylist: state.selectedPlaylist?.id == updated.id ? updated : state.selectedPlaylist,
+        selectedPlaylist: isSelected ? resolvedPlaylist : state.selectedPlaylist,
         status: PlaylistStatus.success,
         message: targetIds.length > 1
             ? 'Đã thêm ${targetIds.length} bài hát vào playlist!'
             : 'Đã thêm bài hát vào playlist!',
+        playlistSongsPage: songsPage,
+        playlistSongsPageSize: songsPageSize,
+        playlistSongsTotalPages: songsTotalPages,
+        playlistSongsTotalElements: songsTotalElements,
       ));
       emit(state.copyWith(status: PlaylistStatus.loaded));
     } catch (e) {
@@ -334,13 +551,57 @@ class PlaylistBloc extends Bloc<PlaylistEvent, PlaylistState> {
         songId: event.songId,
       );
 
-      final updatedList = state.playlists.map((p) => p.id == updated.id ? updated : p).toList();
+      final isSelected = state.selectedPlaylist?.id == updated.id;
+      PlaylistEntity resolvedPlaylist = updated;
+      int songsPage = state.playlistSongsPage;
+      int songsPageSize = state.playlistSongsPageSize;
+      int songsTotalPages = state.playlistSongsTotalPages;
+      int songsTotalElements = state.playlistSongsTotalElements;
+
+      if (isSelected) {
+        if (state.playlistSongsTotalPages > 1) {
+          final targetPage = (updated.songs.isEmpty && state.playlistSongsPage > 0)
+              ? state.playlistSongsPage - 1
+              : state.playlistSongsPage;
+          final pageResult = await getPlaylistSongsUseCase(
+            updated.id,
+            page: targetPage,
+            size: state.playlistSongsPageSize,
+          );
+          final totalCount = pageResult.totalElements > 0
+              ? pageResult.totalElements
+              : updated.songCount;
+          resolvedPlaylist = updated.copyWith(
+            songs: pageResult.items,
+            songCount: totalCount,
+          );
+          songsPage = pageResult.page;
+          songsPageSize = pageResult.size;
+          songsTotalPages = pageResult.totalPages;
+          songsTotalElements = pageResult.totalElements;
+        } else {
+          songsTotalElements = updated.songCount > 0 || updated.songs.isEmpty
+              ? updated.songCount
+              : updated.songs.length;
+          songsTotalPages = songsTotalElements == 0
+              ? 1
+              : (songsTotalElements / songsPageSize).ceil();
+        }
+      }
+
+      final updatedList = state.playlists
+          .map((p) => p.id == resolvedPlaylist.id ? resolvedPlaylist : p)
+          .toList();
 
       emit(state.copyWith(
         playlists: updatedList,
-        selectedPlaylist: state.selectedPlaylist?.id == updated.id ? updated : state.selectedPlaylist,
+        selectedPlaylist: isSelected ? resolvedPlaylist : state.selectedPlaylist,
         status: PlaylistStatus.success,
         message: 'Đã xóa bài hát khỏi playlist',
+        playlistSongsPage: songsPage,
+        playlistSongsPageSize: songsPageSize,
+        playlistSongsTotalPages: songsTotalPages,
+        playlistSongsTotalElements: songsTotalElements,
       ));
       emit(state.copyWith(status: PlaylistStatus.loaded));
     } catch (e) {

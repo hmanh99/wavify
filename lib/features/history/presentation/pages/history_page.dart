@@ -6,8 +6,8 @@ import '../../../../core/di/service_locator.dart';
 import '../../../../core/l10n/app_l10n.dart';
 import '../../../../core/services/playback_bridge.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/app_pagination_bar.dart';
 import '../../../../core/widgets/app_state_view.dart';
 import '../../../../core/widgets/app_top_bar.dart';
 import '../../../../core/widgets/music_artwork.dart';
@@ -47,6 +47,8 @@ class _HistoryView extends StatefulWidget {
 }
 
 class _HistoryViewState extends State<_HistoryView> {
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +57,12 @@ class _HistoryViewState extends State<_HistoryView> {
         context.read<HistoryBloc>().add(const HistoryLoadRequested());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   String _formatPlayedAt(BuildContext context, DateTime time) {
@@ -136,8 +144,14 @@ class _HistoryViewState extends State<_HistoryView> {
             icon: Icon(Icons.refresh_rounded, color: colorScheme.onSurface),
             tooltip: context.l10n.refresh,
             onPressed: () {
-              context.read<HistoryBloc>().add(
-                const HistoryLoadRequested(isRefresh: true),
+              final bloc = context.read<HistoryBloc>();
+              final cur = bloc.state;
+              bloc.add(
+                HistoryLoadRequested(
+                  isRefresh: true,
+                  page: cur is HistoryLoaded ? cur.currentPage : 0,
+                  size: cur is HistoryLoaded ? cur.pageSize : 10,
+                ),
               );
             },
           ),
@@ -186,16 +200,34 @@ class _HistoryViewState extends State<_HistoryView> {
               }
 
               final historyList = state.history;
+              final totalPages = state.totalPages.clamp(1, 1 << 30);
+              final currentPageOneBased = (state.currentPage + 1).clamp(
+                1,
+                totalPages,
+              );
+              final effectiveSize = state.pageSize > 0 ? state.pageSize : 10;
+              final startItem = historyList.isEmpty
+                  ? 0
+                  : ((currentPageOneBased - 1) * effectiveSize) + 1;
+              final endItem = historyList.isEmpty
+                  ? 0
+                  : ((currentPageOneBased - 1) * effectiveSize) +
+                        historyList.length;
 
               return RefreshIndicator(
                 color: colorScheme.primary,
                 backgroundColor: appColors.cardSurface,
                 onRefresh: () async {
                   context.read<HistoryBloc>().add(
-                    const HistoryLoadRequested(isRefresh: true),
+                    HistoryLoadRequested(
+                      isRefresh: true,
+                      page: state.currentPage,
+                      size: state.pageSize,
+                    ),
                   );
                 },
                 child: SingleChildScrollView(
+                  controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.lg,
@@ -204,157 +236,181 @@ class _HistoryViewState extends State<_HistoryView> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 720),
-                      child: AppCard(
-                        showBorder: true,
-                        borderRadius: AppRadius.lg,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.xs,
-                        ),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: historyList.length,
-                          separatorBuilder: (_, _) => Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: appColors.subtleBorder,
-                          ),
-                          itemBuilder: (context, index) {
-                            final item = historyList[index];
-                            final song = item.song;
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: historyList.length,
+                            separatorBuilder: (_, _) => Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: appColors.subtleBorder,
+                            ),
+                            itemBuilder: (context, index) {
+                              final item = historyList[index];
+                              final song = item.song;
 
-                            return Dismissible(
-                              key: Key('hist_${item.id}'),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(
-                                  right: AppSpacing.lg + AppSpacing.xs,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.error,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.md,
+                              return Dismissible(
+                                key: Key('hist_${item.id}'),
+                                direction: DismissDirection.endToStart,
+                                background: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.only(
+                                    right: AppSpacing.lg + AppSpacing.xs,
                                   ),
-                                ),
-                                child: Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: colorScheme.onError,
-                                ),
-                              ),
-                              onDismissed: (_) {
-                                context.read<HistoryBloc>().add(
-                                  HistoryDeleteItemRequested(item.id),
-                                );
-                              },
-                              child: Semantics(
-                                button: true,
-                                label: '${song.title}, ${song.artist}',
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.error,
                                     borderRadius: BorderRadius.circular(
                                       AppRadius.md,
                                     ),
-                                    onTap: () => _playFromHistory(
-                                      context,
-                                      historyList,
-                                      index,
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: AppSpacing.sm + 2,
+                                  ),
+                                  child: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: colorScheme.onError,
+                                  ),
+                                ),
+                                onDismissed: (_) {
+                                  context.read<HistoryBloc>().add(
+                                    HistoryDeleteItemRequested(item.id),
+                                  );
+                                },
+                                child: Semantics(
+                                  button: true,
+                                  label: '${song.title}, ${song.artist}',
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.md,
                                       ),
-                                      child: Row(
-                                        children: [
-                                          MusicArtwork(
-                                            imageUrl: song.coverUrl,
-                                            title: song.title,
-                                            artist: song.artist,
-                                            width: 48,
-                                            height: 48,
-                                            borderRadius: AppRadius.sm,
-                                          ),
-                                          const SizedBox(width: AppSpacing.md),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  song.title,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: textTheme.titleMedium,
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  '${song.artist} • ${_formatPlayedAt(context, item.playedAt)}',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: textTheme.bodySmall
-                                                      ?.copyWith(
-                                                        color:
-                                                            appColors.textMuted,
+                                      onTap: () => _playFromHistory(
+                                        context,
+                                        historyList,
+                                        index,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: AppSpacing.sm + 2,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            MusicArtwork(
+                                              imageUrl: song.coverUrl,
+                                              title: song.title,
+                                              artist: song.artist,
+                                              width: 48,
+                                              height: 48,
+                                              borderRadius: AppRadius.sm,
+                                            ),
+                                            const SizedBox(width: AppSpacing.md),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    song.title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: textTheme.titleMedium,
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    '${song.artist} • ${_formatPlayedAt(context, item.playedAt)}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: textTheme.bodySmall
+                                                        ?.copyWith(
+                                                          color: appColors
+                                                              .textMuted,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            PopupMenuButton<String>(
+                                              tooltip: context.l10n.delete,
+                                              icon: Icon(
+                                                Icons.more_horiz_rounded,
+                                                color: appColors.textMuted,
+                                                size: 20,
+                                              ),
+                                              onSelected: (value) {
+                                                if (value == 'delete') {
+                                                  context
+                                                      .read<HistoryBloc>()
+                                                      .add(
+                                                        HistoryDeleteItemRequested(
+                                                          item.id,
+                                                        ),
+                                                      );
+                                                }
+                                              },
+                                              itemBuilder: (_) => [
+                                                PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .delete_outline_rounded,
+                                                        color: colorScheme.error,
+                                                        size: 20,
                                                       ),
+                                                      const SizedBox(
+                                                        width: AppSpacing.sm,
+                                                      ),
+                                                      Text(
+                                                        context.l10n.delete,
+                                                        style: TextStyle(
+                                                          color:
+                                                              colorScheme.error,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
                                               ],
                                             ),
-                                          ),
-                                          PopupMenuButton<String>(
-                                            tooltip: context.l10n.delete,
-                                            icon: Icon(
-                                              Icons.more_horiz_rounded,
-                                              color: appColors.textMuted,
-                                              size: 20,
-                                            ),
-                                            onSelected: (value) {
-                                              if (value == 'delete') {
-                                                context.read<HistoryBloc>().add(
-                                                  HistoryDeleteItemRequested(
-                                                    item.id,
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            itemBuilder: (_) => [
-                                              PopupMenuItem(
-                                                value: 'delete',
-                                                child: Row(
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .delete_outline_rounded,
-                                                      color: colorScheme.error,
-                                                      size: 20,
-                                                    ),
-                                                    const SizedBox(
-                                                      width: AppSpacing.sm,
-                                                    ),
-                                                    Text(
-                                                      context.l10n.delete,
-                                                      style: TextStyle(
-                                                        color:
-                                                            colorScheme.error,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
+                              );
+                            },
+                          ),
+                          if (totalPages > 1) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            AppPaginationBar(
+                              currentPage: currentPageOneBased,
+                              totalPages: totalPages,
+                              startItem: startItem,
+                              endItem: endItem,
+                              totalItems: state.totalElements,
+                              onPageChanged: (page) {
+                                context.read<HistoryBloc>().add(
+                                  HistoryLoadRequested(
+                                    page: page - 1,
+                                    size: state.pageSize,
+                                  ),
+                                );
+                                if (_scrollController.hasClients) {
+                                  _scrollController.animateTo(
+                                    0,
+                                    duration: AppDurations.normal,
+                                    curve: Curves.easeOut,
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
